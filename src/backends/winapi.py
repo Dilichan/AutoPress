@@ -216,3 +216,8 @@ user32.UnregisterHotKey.argtypes = [
     C.c_int,
 ]
 user32.UnregisterHotKey.restype = W.BOOL
+
+VK_F12 = 0x7B
+
+user32.GetAsyncKeyState.argtypes = [C.c_int]
+user32.GetAsyncKeyState.restype = C.c_short
