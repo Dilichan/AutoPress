@@ -1,5 +1,5 @@
 [project]
-name = "macro-recorder"
+name = "autopress"
 version = "0.1.0"
 description = "Windows desktop macro recorder"
 requires-python = ">=3.12,<3.13"

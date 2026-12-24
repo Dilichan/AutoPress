@@ -1,4 +1,4 @@
-﻿from collections.abc import Callable
+from collections.abc import Callable
 from ctypes import wintypes
 from typing import Any
 

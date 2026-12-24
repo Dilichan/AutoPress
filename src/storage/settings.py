@@ -31,7 +31,9 @@ class SettingsStorage:
 
     def load(self) -> AppSettings:
         if not self.path.exists():
-            return AppSettings()
+            settings = AppSettings()
+            self.save(settings)
+            return settings
 
         return AppSettings.model_validate_json(
             self.path.read_text(encoding="utf-8")
@@ -49,4 +51,5 @@ class SettingsStorage:
             encoding="utf-8",
         )
         temporary.replace(self.path)
+
 

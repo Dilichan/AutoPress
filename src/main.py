@@ -1,4 +1,5 @@
-﻿import sys
+﻿import platform
+import sys
 from time import monotonic, sleep
 
 from PySide6.QtCore import QTimer
@@ -13,6 +14,8 @@ from src.core.runtime import (
     application_root,
     configure_logging,
     configure_process_priority,
+    install_exception_handlers,
+    install_native_diagnostics,
 )
 from src.core.state import AppState
 from src.storage.settings import AppSettings, SettingsStorage
@@ -33,12 +36,14 @@ def main() -> int:
     if not instance.acquire():
         QMessageBox.information(
             None,
-            "Авто нажал",
+            "AutoPress",
             "Приложение уже запущено или папка недоступна для записи.",
         )
         return 1
 
     logger = configure_logging(root)
+    install_exception_handlers(logger)
+    install_native_diagnostics(root, logger)
     logger.info("Application root: %s", root)
 
     try:
@@ -306,7 +311,11 @@ def main() -> int:
 
     app.aboutToQuit.connect(shutdown)
 
-    logger.info("Macro recorder started")
+    logger.info("AutoPress 0.1.0 started")
+    logger.info("OS: %s", platform.platform())
+    logger.info("Python: %s", platform.python_version())
+    logger.info("Architecture: %s", platform.machine())
+    logger.info("Packaged: %s", getattr(sys, "frozen", False))
     logger.info("Ctrl+H: Show help")
 
     try:
@@ -320,6 +329,9 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+
 
 
 

@@ -1,4 +1,4 @@
-﻿from collections.abc import Callable
+from collections.abc import Callable
 from time import monotonic
 
 from PySide6.QtCore import Qt, QTimer
@@ -207,7 +207,7 @@ class Overlay(QWidget):
             color = "#f87171"
 
         else:
-            title = "Авто нажал"
+            title = "AutoPress"
 
             if self.settings.hints_visible:
                 details = (

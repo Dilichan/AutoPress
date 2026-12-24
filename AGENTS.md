@@ -1,4 +1,4 @@
-# Macro Recorder
+# AutoPress
 
 ## Platform
 - Windows 10/11 x64 only.
@@ -36,7 +36,7 @@
 - Standalone Windows executable.
 - No installed Python required.
 - No internet connection required.
-- No mandatory administrator privileges.
+- Packaged executable must request administrator privileges via UAC.
 
 ## Git
 - Main branch: main.

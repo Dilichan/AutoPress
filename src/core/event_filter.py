@@ -1,4 +1,4 @@
-﻿from src.core.events import InputEvent, KeyboardEvent, Macro
+from src.core.events import InputEvent, KeyboardEvent, Macro
 from src.core.hotkeys import DEFAULT_HOTKEYS
 
 MODIFIER_KEYS = {

@@ -1,4 +1,4 @@
-﻿from pathlib import Path
+from pathlib import Path
 from threading import Event, Thread
 
 from src.backends.hook_worker import HookWorker

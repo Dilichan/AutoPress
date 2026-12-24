@@ -1,4 +1,4 @@
-﻿from collections.abc import Callable
+from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, QUrl
@@ -140,7 +140,7 @@ class ApplicationTray(QObject):
         color = STATE_COLORS.get(state, "#60a5fa")
 
         self.tray.setIcon(make_icon(color))
-        self.tray.setToolTip(f"Авто нажал\n{label}")
+        self.tray.setToolTip(f"AutoPress\n{label}")
         self.status.setText(f"Состояние: {label}")
 
         idle = state == AppState.IDLE

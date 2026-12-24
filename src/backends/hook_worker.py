@@ -1,4 +1,4 @@
-﻿import ctypes
+import ctypes
 from ctypes import wintypes
 from threading import Event, Thread
 

@@ -1,4 +1,4 @@
-﻿import ctypes as C
+import ctypes as C
 from ctypes import wintypes as W
 
 user32 = C.WinDLL("user32", use_last_error=True)

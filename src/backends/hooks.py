@@ -1,4 +1,4 @@
-﻿import ctypes
+import ctypes
 
 from src.backends import winapi as api
 from src.core.events import (

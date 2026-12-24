@@ -1,4 +1,4 @@
-﻿from threading import Lock
+from threading import Lock
 from time import perf_counter
 
 from src.core.events import InputEvent, Macro

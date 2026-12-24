@@ -1,4 +1,4 @@
-﻿from threading import Event, Lock
+from threading import Event, Lock
 from time import perf_counter, sleep
 
 from src.backends.base import InputBackend
