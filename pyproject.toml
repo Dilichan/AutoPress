@@ -15,6 +15,7 @@ dev = [
     "pytest-qt",
     "ruff",
     "mypy",
+    "types-pywin32",
     "pyinstaller",
 ]
 

@@ -55,3 +55,13 @@ class SingleInstance:
 
     def release(self) -> None:
         self._lock.unlock()
+
+
+def configure_process_priority() -> None:
+    import win32api
+    import win32process
+
+    win32process.SetPriorityClass(
+        win32api.GetCurrentProcess(),
+        win32process.ABOVE_NORMAL_PRIORITY_CLASS,
+    )

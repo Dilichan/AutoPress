@@ -8,7 +8,12 @@ from src.backends.emergency import EmergencyMonitor
 from src.backends.hotkey_manager import HotkeyManager
 from src.core.controller import ApplicationController
 from src.core.hotkeys import HotkeyAction
-from src.core.runtime import SingleInstance, application_root, configure_logging
+from src.core.runtime import (
+    SingleInstance,
+    application_root,
+    configure_logging,
+    configure_process_priority,
+)
 from src.core.state import AppState
 from src.storage.settings import AppSettings, SettingsStorage
 from src.ui.macro_library import MacroLibrary
@@ -35,6 +40,12 @@ def main() -> int:
 
     logger = configure_logging(root)
     logger.info("Application root: %s", root)
+
+    try:
+        configure_process_priority()
+        logger.info("Process priority: ABOVE_NORMAL")
+    except Exception:
+        logger.exception("Failed to set process priority")
     controller = ApplicationController(root / "recordings")
 
     settings_storage = SettingsStorage(root / "settings.json")
@@ -309,6 +320,7 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
 
 
 
