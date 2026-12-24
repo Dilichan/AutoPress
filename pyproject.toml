@@ -1,4 +1,4 @@
-﻿[project]
+[project]
 name = "macro-recorder"
 version = "0.1.0"
 description = "Windows desktop macro recorder"

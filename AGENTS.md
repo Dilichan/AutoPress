@@ -1,4 +1,4 @@
-﻿# Macro Recorder
+# Macro Recorder
 
 ## Platform
 - Windows 10/11 x64 only.
