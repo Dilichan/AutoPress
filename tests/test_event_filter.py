@@ -66,3 +66,22 @@ def test_preserve_normal_x_key() -> None:
     )
 
     assert remove_service_hotkeys(macro).events == macro.events
+
+
+def test_remove_emergency_key_with_modifier() -> None:
+    macro = Macro(
+        duration=1,
+        events=[
+            key(0x11, True, 0),
+            key(0x7B, True, 0.1),
+            key(0x7B, False, 0.2),
+            key(0x11, False, 0.3),
+        ],
+    )
+
+    filtered = remove_service_hotkeys(macro)
+
+    assert filtered.events == [
+        macro.events[0],
+        macro.events[3],
+    ]

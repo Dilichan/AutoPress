@@ -99,3 +99,27 @@ def test_cancel_before_playback() -> None:
     assert not backend.events
     assert not player.is_playing
     assert backend.release_count >= 1
+
+
+def test_release_retry() -> None:
+    class TemporaryFailureBackend(MockBackend):
+        def __init__(self) -> None:
+            super().__init__()
+            self.attempts = 0
+
+        def release_all(self) -> None:
+            self.attempts += 1
+
+            if self.attempts < 3:
+                raise OSError("Temporary release failure")
+
+            super().release_all()
+
+    backend = TemporaryFailureBackend()
+    player = MacroPlayer(backend)
+
+    player.play(Macro(duration=0))
+
+    assert backend.attempts == 3
+    assert backend.release_count == 1
+    assert not player.is_playing

@@ -11,7 +11,7 @@ class EmergencyMonitor(QObject):
 
         self._callback = callback
         self._timer = QTimer(self)
-        self._timer.setInterval(20)
+        self._timer.setInterval(5)
         self._timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._timer.timeout.connect(self._check)
 
@@ -25,3 +25,4 @@ class EmergencyMonitor(QObject):
         if api.user32.GetAsyncKeyState(api.VK_F12) & 0x8000:
             self.stop()
             self._callback()
+

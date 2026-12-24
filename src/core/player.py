@@ -1,5 +1,5 @@
 ﻿from threading import Event, Lock
-from time import perf_counter
+from time import perf_counter, sleep
 
 from src.backends.base import InputBackend
 from src.core.events import Macro
@@ -20,6 +20,16 @@ class MacroPlayer:
     def stop(self) -> None:
         with self._state_lock:
             self._stop.set()
+
+    def _release_inputs(self) -> None:
+        for attempt in range(3):
+            try:
+                self.backend.release_all()
+                return
+            except Exception:
+                if attempt == 2:
+                    raise
+                sleep(0.02)
 
     def play(
         self,
@@ -62,11 +72,12 @@ class MacroPlayer:
                 if not repeat:
                     break
 
-                self.backend.release_all()
+                self._release_inputs()
 
         finally:
             try:
-                self.backend.release_all()
+                self._release_inputs()
             finally:
                 with self._state_lock:
                     self._lock.release()
+

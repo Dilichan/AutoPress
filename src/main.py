@@ -224,6 +224,20 @@ def main() -> int:
         if current != previous_state:
             tray.set_state(current)
             logger.info("State: %s", current.value)
+
+            if current == AppState.ERROR:
+                error = controller.last_error
+
+                if error is not None:
+                    logger.error(
+                        "Worker failure: %s",
+                        error,
+                        exc_info=(
+                            type(error),
+                            error,
+                            error.__traceback__,
+                        ),
+                    )
             previous_state = current
 
         if current not in (AppState.RECORDING, AppState.PLAYING):
@@ -295,6 +309,7 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
 
 
 

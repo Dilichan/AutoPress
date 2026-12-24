@@ -28,6 +28,9 @@ def remove_service_hotkeys(macro: Macro) -> Macro:
 
         vk = event.vk
 
+        if vk == 0x7B:
+            continue
+
         if vk in MODIFIER_KEYS:
             if event.pressed:
                 held.add(vk)
@@ -57,3 +60,4 @@ def remove_service_hotkeys(macro: Macro) -> Macro:
         result.append(event)
 
     return macro.model_copy(update={"events": result})
+

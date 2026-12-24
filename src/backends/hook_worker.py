@@ -90,6 +90,14 @@ class HookWorker:
             self._error = error
             self._stop.set()
 
+            if self._thread_id:
+                api.user32.PostThreadMessageW(
+                    self._thread_id,
+                    api.WM_QUIT,
+                    0,
+                    0,
+                )
+
         return api.user32.CallNextHookEx(
             None, code, message, address
         )
@@ -115,6 +123,14 @@ class HookWorker:
         except Exception as error:
             self._error = error
             self._stop.set()
+
+            if self._thread_id:
+                api.user32.PostThreadMessageW(
+                    self._thread_id,
+                    api.WM_QUIT,
+                    0,
+                    0,
+                )
 
         return api.user32.CallNextHookEx(
             None, code, message, address
@@ -189,4 +205,5 @@ class HookWorker:
 
             self._thread_id = 0
             self._ready.set()
+
 
