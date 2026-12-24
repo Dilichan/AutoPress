@@ -57,3 +57,25 @@ def test_emergency_stop() -> None:
     assert not player.is_playing
     assert not backend.events
     assert backend.release_count >= 1
+
+
+def test_backend_failure() -> None:
+    import pytest
+
+    class FailingBackend(MockBackend):
+        def send(self, event):
+            raise OSError("Input failed")
+
+    backend = FailingBackend()
+    player = MacroPlayer(backend)
+
+    macro = Macro(
+        duration=0.1,
+        events=[MouseMoveEvent(time=0, x=100, y=200)],
+    )
+
+    with pytest.raises(OSError):
+        player.play(macro)
+
+    assert not player.is_playing
+    assert backend.release_count >= 1

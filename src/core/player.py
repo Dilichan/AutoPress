@@ -10,21 +10,24 @@ class MacroPlayer:
         self.backend = backend
         self._stop = Event()
         self._lock = Lock()
+        self._state_lock = Lock()
 
     @property
     def is_playing(self) -> bool:
-        return self._lock.locked()
+        with self._state_lock:
+            return self._lock.locked()
 
     def stop(self) -> None:
-        self._stop.set()
+        with self._state_lock:
+            self._stop.set()
 
     def play(self, macro: Macro, repeat: bool = False) -> None:
-        if not self._lock.acquire(blocking=False):
-            raise RuntimeError("Playback is already running")
-
-        try:
+        with self._state_lock:
+            if not self._lock.acquire(blocking=False):
+                raise RuntimeError("Playback is already running")
             self._stop.clear()
 
+        try:
             if not macro.events:
                 return
 
@@ -58,4 +61,5 @@ class MacroPlayer:
             try:
                 self.backend.release_all()
             finally:
-                self._lock.release()
+                with self._state_lock:
+                    self._lock.release()
