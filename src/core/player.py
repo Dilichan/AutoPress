@@ -21,11 +21,17 @@ class MacroPlayer:
         with self._state_lock:
             self._stop.set()
 
-    def play(self, macro: Macro, repeat: bool = False) -> None:
+    def play(
+        self,
+        macro: Macro,
+        repeat: bool = False,
+        cancel: Event | None = None,
+    ) -> None:
         with self._state_lock:
             if not self._lock.acquire(blocking=False):
                 raise RuntimeError("Playback is already running")
-            self._stop.clear()
+
+            self._stop = cancel if cancel is not None else Event()
 
         try:
             if not macro.events:
@@ -57,6 +63,7 @@ class MacroPlayer:
                     break
 
                 self.backend.release_all()
+
         finally:
             try:
                 self.backend.release_all()
