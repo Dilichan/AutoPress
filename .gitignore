@@ -13,3 +13,7 @@ settings.json
 .pytest_tmp/
 
 /settings.json
+
+/logs/
+/application.lock
+*.log.*

@@ -1,14 +1,14 @@
 ﻿import sys
-from pathlib import Path
 from time import monotonic, sleep
 
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QApplication, QDialog
+from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
 from src.backends.emergency import EmergencyMonitor
 from src.backends.hotkey_manager import HotkeyManager
 from src.core.controller import ApplicationController
 from src.core.hotkeys import HotkeyAction
+from src.core.runtime import SingleInstance, application_root, configure_logging
 from src.core.state import AppState
 from src.storage.settings import AppSettings, SettingsStorage
 from src.ui.macro_library import MacroLibrary
@@ -21,7 +21,20 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
 
-    root = Path(__file__).resolve().parents[1]
+    root = application_root()
+
+    instance = SingleInstance(root)
+
+    if not instance.acquire():
+        QMessageBox.information(
+            None,
+            "Авто нажал",
+            "Приложение уже запущено или папка недоступна для записи.",
+        )
+        return 1
+
+    logger = configure_logging(root)
+    logger.info("Application root: %s", root)
     controller = ApplicationController(root / "recordings")
 
     settings_storage = SettingsStorage(root / "settings.json")
@@ -29,7 +42,7 @@ def main() -> int:
     try:
         settings = settings_storage.load()
     except Exception as error:
-        print(f"Settings error: {error}", flush=True)
+        logger.exception("Settings error: %s", error)
         settings = AppSettings()
 
     overlay = Overlay(settings.overlay)
@@ -68,7 +81,7 @@ def main() -> int:
         try:
             settings_storage.save(settings)
         except OSError as error:
-            print(f"Settings error: {error}", flush=True)
+            logger.exception("Settings error: %s", error)
 
     def open_library() -> None:
         nonlocal library
@@ -111,9 +124,9 @@ def main() -> int:
             if configurator.active:
                 configurator.finish(False)
             controller.emergency_stop()
-            print("Emergency stop requested", flush=True)
+            logger.info("Emergency stop requested")
         except Exception as error:
-            print(f"Emergency error: {error}", flush=True)
+            logger.exception("Emergency error: %s", error)
 
     emergency = EmergencyMonitor(emergency_stop)
 
@@ -167,7 +180,7 @@ def main() -> int:
                         )
                         settings_storage.save(settings)
 
-                    print(f"Saved: {path}", flush=True)
+                    logger.info("Saved: %s", path)
 
             elif action == HotkeyAction.PLAY:
                 if controller.state == AppState.IDLE:
@@ -184,14 +197,13 @@ def main() -> int:
             elif action == HotkeyAction.HELP:
                 overlay.toggle_hints()
                 settings_storage.save(settings)
-                print(
+                logger.info(
                     "Ctrl+X: Record | Ctrl+B: Play | "
-                    "F12 / Ctrl+Alt+Esc: Stop",
-                    flush=True,
+                    "F12 / Ctrl+Alt+Esc: Stop"
                 )
 
         except Exception as error:
-            print(f"Error: {error}", flush=True)
+            logger.exception("Application error: %s", error)
 
     tray = ApplicationTray(
         handle_hotkey,
@@ -211,7 +223,7 @@ def main() -> int:
 
         if current != previous_state:
             tray.set_state(current)
-            print(f"State: {current.value}", flush=True)
+            logger.info("State: %s", current.value)
             previous_state = current
 
         if current not in (AppState.RECORDING, AppState.PLAYING):
@@ -223,8 +235,9 @@ def main() -> int:
     conflicts = manager.register()
 
     if conflicts:
-        print(f"Hotkey conflicts: {conflicts}", flush=True)
+        logger.error("Hotkey conflicts: %s", conflicts)
         manager.unregister()
+        instance.release()
         return 1
 
     tray.show()
@@ -234,7 +247,16 @@ def main() -> int:
     timer.timeout.connect(poll)
     timer.start()
 
+    shutting_down = False
+
     def shutdown() -> None:
+        nonlocal shutting_down
+
+        if shutting_down:
+            return
+
+        shutting_down = True
+        logger.info("Application shutdown")
         timer.stop()
         tray.close()
         if library is not None:
@@ -252,24 +274,28 @@ def main() -> int:
             controller.poll()
 
             if monotonic() >= deadline:
-                print("Shutdown timeout", flush=True)
+                logger.error("Shutdown timeout")
                 break
 
             sleep(0.01)
 
     app.aboutToQuit.connect(shutdown)
 
-    print("Macro recorder started", flush=True)
-    print("Ctrl+H: Show help", flush=True)
+    logger.info("Macro recorder started")
+    logger.info("Ctrl+H: Show help")
 
     try:
         return app.exec()
     finally:
-        shutdown()
+        try:
+            shutdown()
+        finally:
+            instance.release()
 
 
 if __name__ == "__main__":
     sys.exit(main())
+
 
 
 
