@@ -20,6 +20,10 @@ class HookWorker:
     def is_running(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
 
+    @property
+    def error(self) -> Exception | None:
+        return self._error
+
     def start(self) -> None:
         if self.is_running:
             raise RuntimeError("Hook worker is already running")
@@ -185,3 +189,4 @@ class HookWorker:
 
             self._thread_id = 0
             self._ready.set()
+

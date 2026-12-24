@@ -9,3 +9,5 @@ dist/
 recordings/
 settings.json
 *.log
+
+.pytest_tmp/

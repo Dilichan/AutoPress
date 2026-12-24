@@ -79,3 +79,23 @@ def test_backend_failure() -> None:
 
     assert not player.is_playing
     assert backend.release_count >= 1
+
+
+def test_cancel_before_playback() -> None:
+    from threading import Event
+
+    backend = MockBackend()
+    player = MacroPlayer(backend)
+    cancel = Event()
+    cancel.set()
+
+    macro = Macro(
+        duration=1,
+        events=[MouseMoveEvent(time=0, x=100, y=200)],
+    )
+
+    player.play(macro, cancel=cancel)
+
+    assert not backend.events
+    assert not player.is_playing
+    assert backend.release_count >= 1

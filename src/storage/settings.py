@@ -1,0 +1,51 @@
+﻿from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class OverlaySettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    opacity: float = Field(default=0.85, ge=0.2, le=1.0)
+    x: int | None = None
+    y: int | None = None
+    monitor: str | None = None
+    hints_visible: bool = True
+    visible: bool = True
+
+
+class AppSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    schema_version: int = 1
+    overlay: OverlaySettings = Field(
+        default_factory=OverlaySettings
+    )
+    selected_macro: str | None = None
+    repeat_playback: bool = True
+
+
+class SettingsStorage:
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    def load(self) -> AppSettings:
+        if not self.path.exists():
+            return AppSettings()
+
+        return AppSettings.model_validate_json(
+            self.path.read_text(encoding="utf-8")
+        )
+
+    def save(self, settings: AppSettings) -> None:
+        self.path.parent.mkdir(
+            parents=True,
+            exist_ok=True,
+        )
+
+        temporary = self.path.with_suffix(".tmp")
+        temporary.write_text(
+            settings.model_dump_json(indent=2),
+            encoding="utf-8",
+        )
+        temporary.replace(self.path)
