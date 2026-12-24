@@ -13,3 +13,15 @@ def test_mouse_structure_size() -> None:
 
 def test_keyboard_structure_size() -> None:
     assert ctypes.sizeof(KeyboardInput) == 24
+
+
+def test_keyboard_hook_structure_size() -> None:
+    from src.backends.winapi import KeyboardHookData
+
+    assert ctypes.sizeof(KeyboardHookData) == 24
+
+
+def test_mouse_hook_structure_size() -> None:
+    from src.backends.winapi import MouseHookData
+
+    assert ctypes.sizeof(MouseHookData) == 32
