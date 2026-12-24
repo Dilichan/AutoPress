@@ -1,4 +1,4 @@
-﻿from threading import Event
+﻿from threading import Event, Lock
 from time import perf_counter
 
 from src.backends.base import InputBackend
@@ -9,17 +9,25 @@ class MacroPlayer:
     def __init__(self, backend: InputBackend):
         self.backend = backend
         self._stop = Event()
+        self._lock = Lock()
+
+    @property
+    def is_playing(self) -> bool:
+        return self._lock.locked()
 
     def stop(self) -> None:
         self._stop.set()
 
     def play(self, macro: Macro, repeat: bool = False) -> None:
-        self._stop.clear()
-
-        if not macro.events:
-            return
+        if not self._lock.acquire(blocking=False):
+            raise RuntimeError("Playback is already running")
 
         try:
+            self._stop.clear()
+
+            if not macro.events:
+                return
+
             while not self._stop.is_set():
                 started = perf_counter()
 
@@ -42,9 +50,12 @@ class MacroPlayer:
                 if self._stop.wait(remaining):
                     return
 
-                self.backend.release_all()
-
                 if not repeat:
                     break
+
+                self.backend.release_all()
         finally:
-            self.backend.release_all()
+            try:
+                self.backend.release_all()
+            finally:
+                self._lock.release()

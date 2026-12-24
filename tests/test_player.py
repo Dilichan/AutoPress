@@ -28,3 +28,32 @@ def test_empty_macro() -> None:
     player.play(Macro(duration=0))
 
     assert not backend.events
+
+
+def test_emergency_stop() -> None:
+    from threading import Thread
+    from time import monotonic, sleep
+
+    backend = MockBackend()
+    player = MacroPlayer(backend)
+
+    macro = Macro(
+        duration=60,
+        events=[MouseMoveEvent(time=30, x=100, y=200)],
+    )
+
+    worker = Thread(target=player.play, args=(macro,), daemon=True)
+    worker.start()
+
+    deadline = monotonic() + 2
+
+    while not player.is_playing and monotonic() < deadline:
+        sleep(0.001)
+
+    player.stop()
+    worker.join(timeout=2)
+
+    assert not worker.is_alive()
+    assert not player.is_playing
+    assert not backend.events
+    assert backend.release_count >= 1
