@@ -85,3 +85,11 @@
 - https://doc.qt.io/qt-6/qscreen.html
 - https://doc.qt.io/qt-6/qwidget.html
 - https://doc.qt.io/qt-6/qsystemtrayicon.html
+
+## Emergency controls
+- Preserve F12 as the primary emergency stop during active sessions.
+- Provide Ctrl+Alt+Esc as a registered fallback shortcut.
+- Keep emergency cancellation independent of overlay visibility.
+- Release all simulated keys and mouse buttons after cancellation.
+- Do not capture keyboard input outside explicitly activated recording sessions.
+- Emergency monitoring must not store keyboard events.

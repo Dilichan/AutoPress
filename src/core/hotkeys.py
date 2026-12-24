@@ -1,0 +1,45 @@
+﻿from dataclasses import dataclass
+from enum import StrEnum
+
+from src.backends import winapi as api
+
+
+class HotkeyAction(StrEnum):
+    RECORD = "record"
+    PLAY = "play"
+    HELP = "help"
+    MACROS = "macros"
+    OVERLAY_SETTINGS = "overlay_settings"
+    OVERLAY_VISIBILITY = "overlay_visibility"
+    EMERGENCY_STOP = "emergency_stop"
+
+
+@dataclass(frozen=True, slots=True)
+class Hotkey:
+    action: HotkeyAction
+    modifiers: int
+    vk: int
+    label: str
+
+
+DEFAULT_HOTKEYS = (
+    Hotkey(HotkeyAction.RECORD, api.MOD_CONTROL, 0x58, "Ctrl+X"),
+    Hotkey(HotkeyAction.PLAY, api.MOD_CONTROL, 0x42, "Ctrl+B"),
+    Hotkey(HotkeyAction.HELP, api.MOD_CONTROL, 0x48, "Ctrl+H"),
+    Hotkey(HotkeyAction.MACROS, api.MOD_CONTROL, 0x4D, "Ctrl+M"),
+    Hotkey(
+        HotkeyAction.OVERLAY_SETTINGS,
+        api.MOD_CONTROL | api.MOD_ALT,
+        0x4F,
+        "Ctrl+Alt+O",
+    ),
+    Hotkey(
+        HotkeyAction.OVERLAY_VISIBILITY,
+        api.MOD_CONTROL | api.MOD_ALT,
+        0x48,
+        "Ctrl+Alt+H",
+    ),
+    Hotkey(HotkeyAction.EMERGENCY_STOP, 0, 0x7B, "F12"),
+    Hotkey(HotkeyAction.EMERGENCY_STOP, api.MOD_CONTROL | api.MOD_ALT, 0x1B, "Ctrl+Alt+Esc"),
+)
+

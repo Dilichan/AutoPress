@@ -194,3 +194,25 @@ kernel32.GetCurrentThreadId.restype = W.DWORD
 
 kernel32.GetModuleHandleW.argtypes = [W.LPCWSTR]
 kernel32.GetModuleHandleW.restype = W.HMODULE
+
+WM_HOTKEY = 0x0312
+
+MOD_ALT = 0x0001
+MOD_CONTROL = 0x0002
+MOD_SHIFT = 0x0004
+MOD_WIN = 0x0008
+MOD_NOREPEAT = 0x4000
+
+user32.RegisterHotKey.argtypes = [
+    W.HWND,
+    C.c_int,
+    W.UINT,
+    W.UINT,
+]
+user32.RegisterHotKey.restype = W.BOOL
+
+user32.UnregisterHotKey.argtypes = [
+    W.HWND,
+    C.c_int,
+]
+user32.UnregisterHotKey.restype = W.BOOL
