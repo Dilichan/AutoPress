@@ -17,3 +17,8 @@ settings.json
 /logs/
 /application.lock
 *.log.*
+
+# Build artifacts
+build/
+dist/
+*.spec
