@@ -1,4 +1,4 @@
-﻿from datetime import UTC, datetime
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 from uuid import uuid4
 
@@ -26,12 +26,16 @@ class MouseMoveEvent(Event):
 
 class MouseButtonEvent(Event):
     type: Literal["mouse_button"] = "mouse_button"
+    x: int
+    y: int
     button: Literal["left", "right", "middle", "x1", "x2"]
     pressed: bool
 
 
 class MouseWheelEvent(Event):
     type: Literal["mouse_wheel"] = "mouse_wheel"
+    x: int
+    y: int
     delta: int
     horizontal: bool = False
 
