@@ -59,6 +59,14 @@ class Overlay(QWidget):
         """)
 
         self.heading = QLabel()
+
+        self.selected_label = QLabel()
+        self.selected_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.selected_label.setWordWrap(True)
+        self.selected_label.setStyleSheet(
+            "color: #93b4ed; font-weight: 500;"
+        )
+        self.selected_label.hide()
         self.details = QLabel()
         self.details.setWordWrap(True)
 
@@ -66,6 +74,7 @@ class Overlay(QWidget):
         content.setContentsMargins(14, 10, 14, 10)
         content.setSpacing(6)
         content.addWidget(self.heading)
+        content.addWidget(self.selected_label)
         content.addWidget(self.details)
 
         layout = QVBoxLayout(self)
@@ -136,6 +145,11 @@ class Overlay(QWidget):
 
         self.refresh()
 
+    def set_selected_macro(self, name: str | None) -> None:
+        self.selected_label.setText(name or "")
+        self.selected_label.setVisible(bool(name))
+        self.adjustSize()
+
     def toggle_hints(self) -> None:
         self.settings.hints_visible = not self.settings.hints_visible
         self.refresh()
@@ -160,6 +174,11 @@ class Overlay(QWidget):
             title = f"PLAY   Воспроизведение   {timestamp}"
             details = "Ctrl+B  Остановить\nF12  Аварийная остановка"
             color = "#4ade80"
+
+        elif self._state == AppState.SELECTING_MACRO:
+            title = "Библиотека макросов"
+            details = "Выберите сохранённую запись"
+            color = "#93b4ed"
 
         elif self._state == AppState.CONFIGURING:
             title = "Настройка оверлея"
@@ -194,6 +213,7 @@ class Overlay(QWidget):
                 details = (
                     "Ctrl+X  Запись\n"
                     "Ctrl+B  Воспроизведение\n"
+                    "Ctrl+M  Библиотека макросов\n"
                     "Ctrl+Alt+O  Настройка оверлея\n"
                     "Ctrl+Alt+H  Скрыть оверлей\n"
                     "Ctrl+Alt+Q  Выход\n"
@@ -212,4 +232,6 @@ class Overlay(QWidget):
 
         active = self._state != AppState.IDLE
         self.setVisible(self.settings.visible or active)
+
+
 

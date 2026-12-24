@@ -3,7 +3,7 @@ from pathlib import Path
 from time import monotonic, sleep
 
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QDialog
 
 from src.backends.emergency import EmergencyMonitor
 from src.backends.hotkey_manager import HotkeyManager
@@ -11,6 +11,7 @@ from src.core.controller import ApplicationController
 from src.core.hotkeys import HotkeyAction
 from src.core.state import AppState
 from src.storage.settings import AppSettings, SettingsStorage
+from src.ui.macro_library import MacroLibrary
 from src.ui.overlay import Overlay
 from src.ui.overlay_configurator import OverlayConfigurator
 
@@ -32,6 +33,61 @@ def main() -> int:
 
     overlay = Overlay(settings.overlay)
 
+    library: MacroLibrary | None = None
+
+    def restore_selection() -> None:
+        controller.selected_macro = (
+            controller.storage.find_by_id(settings.selected_macro)
+            if settings.selected_macro
+            else None
+        )
+
+    restore_selection()
+
+    def finish_library(result: int) -> None:
+        nonlocal library
+
+        if library is None:
+            return
+
+        if result == QDialog.DialogCode.Accepted:
+            settings.selected_macro = library.selected_id
+
+        restore_selection()
+
+        if controller.selected_macro is None:
+            settings.selected_macro = None
+
+        controller.machine.transition(AppState.IDLE)
+        overlay.set_state(AppState.IDLE)
+
+        library.deleteLater()
+        library = None
+
+        try:
+            settings_storage.save(settings)
+        except OSError as error:
+            print(f"Settings error: {error}", flush=True)
+
+    def open_library() -> None:
+        nonlocal library
+
+        if controller.state != AppState.IDLE:
+            return
+
+        library = MacroLibrary(
+            controller.storage,
+            settings.selected_macro,
+        )
+
+        controller.machine.transition(AppState.SELECTING_MACRO)
+        overlay.set_state(AppState.SELECTING_MACRO)
+
+        library.finished.connect(finish_library)
+        library.open()
+        library.raise_()
+        library.activateWindow()
+
     def finish_configuration(save: bool) -> None:
         controller.machine.transition(AppState.IDLE)
         overlay.set_state(AppState.IDLE)
@@ -48,6 +104,9 @@ def main() -> int:
 
     def emergency_stop() -> None:
         try:
+            if library is not None:
+                library.reject()
+
             if configurator.active:
                 configurator.finish(False)
             controller.emergency_stop()
@@ -70,6 +129,15 @@ def main() -> int:
                 emergency_stop()
                 return
 
+            if library is not None:
+                if action == HotkeyAction.MACROS:
+                    library.reject()
+                return
+
+            if action == HotkeyAction.MACROS:
+                open_library()
+                return
+
             if action == HotkeyAction.OVERLAY_SETTINGS:
                 if controller.state == AppState.IDLE:
                     controller.machine.transition(AppState.CONFIGURING)
@@ -78,6 +146,9 @@ def main() -> int:
                 elif configurator.active:
                     configurator.finish(True)
                 return
+
+            if library is not None:
+                library.reject()
 
             if configurator.active:
                 return
@@ -89,11 +160,18 @@ def main() -> int:
                 elif controller.state == AppState.RECORDING:
                     path = controller.stop_recording()
                     emergency.stop()
+                    if path is not None:
+                        settings.selected_macro = (
+                            controller.storage.load(path).id
+                        )
+                        settings_storage.save(settings)
+
                     print(f"Saved: {path}", flush=True)
 
             elif action == HotkeyAction.PLAY:
                 if controller.state == AppState.IDLE:
-                    controller.start_playback(repeat=True)
+                    restore_selection()
+                    controller.start_playback(repeat=settings.repeat_playback)
                     emergency.start()
                 elif controller.state == AppState.PLAYING:
                     controller.stop_playback()
@@ -119,6 +197,10 @@ def main() -> int:
 
         controller.poll()
         current = controller.state
+        selected = controller.selected_macro
+        overlay.set_selected_macro(
+            selected.stem if selected is not None and selected.is_file() else None
+        )
         overlay.set_state(current)
 
         if current != previous_state:
@@ -145,6 +227,8 @@ def main() -> int:
 
     def shutdown() -> None:
         timer.stop()
+        if library is not None:
+            library.reject()
         if configurator.active:
             configurator.finish(False)
         overlay.close()
@@ -176,6 +260,8 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
 
 
 
