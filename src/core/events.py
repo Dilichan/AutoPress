@@ -2,11 +2,11 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class Event(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     time: float = Field(ge=0)
 
 
@@ -47,7 +47,7 @@ InputEvent = Annotated[
 
 
 class Macro(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     schema_version: Literal[1] = 1
     id: str = Field(default_factory=lambda: uuid4().hex)
@@ -56,3 +56,17 @@ class Macro(BaseModel):
     )
     duration: float = Field(ge=0)
     events: list[InputEvent] = Field(default_factory=list)
+
+
+    @model_validator(mode="after")
+    def validate_timeline(self) -> "Macro":
+        previous = 0.0
+
+        for event in self.events:
+            if event.time < previous:
+                raise ValueError("Events must be in chronological order")
+            if event.time > self.duration:
+                raise ValueError("Event exceeds macro duration")
+            previous = event.time
+
+        return self
