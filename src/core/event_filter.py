@@ -1,0 +1,59 @@
+﻿from src.core.events import InputEvent, KeyboardEvent, Macro
+from src.core.hotkeys import DEFAULT_HOTKEYS
+
+MODIFIER_KEYS = {
+    0x10: 0x0004,
+    0xA0: 0x0004,
+    0xA1: 0x0004,
+    0x11: 0x0002,
+    0xA2: 0x0002,
+    0xA3: 0x0002,
+    0x12: 0x0001,
+    0xA4: 0x0001,
+    0xA5: 0x0001,
+    0x5B: 0x0008,
+    0x5C: 0x0008,
+}
+
+
+def remove_service_hotkeys(macro: Macro) -> Macro:
+    held: set[int] = set()
+    suppressed: set[int] = set()
+    result: list[InputEvent] = []
+
+    for event in macro.events:
+        if not isinstance(event, KeyboardEvent):
+            result.append(event)
+            continue
+
+        vk = event.vk
+
+        if vk in MODIFIER_KEYS:
+            if event.pressed:
+                held.add(vk)
+            else:
+                held.discard(vk)
+
+            result.append(event)
+            continue
+
+        if vk in suppressed:
+            if not event.pressed:
+                suppressed.discard(vk)
+            continue
+
+        modifiers = 0
+
+        for key in held:
+            modifiers |= MODIFIER_KEYS[key]
+
+        if event.pressed and any(
+            hotkey.vk == vk and hotkey.modifiers == modifiers
+            for hotkey in DEFAULT_HOTKEYS
+        ):
+            suppressed.add(vk)
+            continue
+
+        result.append(event)
+
+    return macro.model_copy(update={"events": result})

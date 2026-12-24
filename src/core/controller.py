@@ -3,6 +3,7 @@ from threading import Event, Thread
 
 from src.backends.hook_worker import HookWorker
 from src.backends.sendinput import SendInputBackend
+from src.core.event_filter import remove_service_hotkeys
 from src.core.player import MacroPlayer
 from src.core.recorder import MacroRecorder
 from src.core.state import AppState, StateMachine
@@ -52,7 +53,7 @@ class ApplicationController:
             if self.hooks.error is not None:
                 raise RuntimeError("Recording failed") from self.hooks.error
 
-            macro = self.recorder.stop()
+            macro = remove_service_hotkeys(self.recorder.stop())
 
             if macro.events:
                 self.selected_macro = self.storage.save(macro)
@@ -80,7 +81,7 @@ class ApplicationController:
         if self.state != AppState.IDLE:
             raise RuntimeError("Application is busy")
 
-        macro = self.storage.load(self.selected_macro)
+        macro = remove_service_hotkeys(self.storage.load(self.selected_macro))
 
         if not macro.events:
             raise RuntimeError("Macro is empty")
@@ -160,3 +161,4 @@ class ApplicationController:
 
             self.last_error = None
             self.machine.transition(AppState.IDLE)
+
