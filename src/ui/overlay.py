@@ -1,6 +1,8 @@
-﻿from time import monotonic
+﻿from collections.abc import Callable
+from time import monotonic
 
 from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import (
     QApplication,
     QLabel,
@@ -17,6 +19,8 @@ class Overlay(QWidget):
         super().__init__()
 
         self.settings = settings
+        self.key_handler: Callable[[QKeyEvent], bool] | None = None
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._state = AppState.IDLE
         self._started = monotonic()
 
@@ -77,6 +81,19 @@ class Overlay(QWidget):
 
         self.refresh()
         self.restore_position()
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if self.key_handler is not None and self.key_handler(event):
+            event.accept()
+            return
+
+        super().keyPressEvent(event)
+
+    def focusNextPrevChild(self, next: bool) -> bool:
+        if self._state == AppState.CONFIGURING:
+            return False
+
+        return super().focusNextPrevChild(next)
 
     def restore_position(self) -> None:
         screen = next(
@@ -144,6 +161,22 @@ class Overlay(QWidget):
             details = "Ctrl+B  Остановить\nF12  Аварийная остановка"
             color = "#4ade80"
 
+        elif self._state == AppState.CONFIGURING:
+            title = "Настройка оверлея"
+            screen = self.screen()
+            monitor = screen.name() if screen else "Unknown"
+            details = (
+                f"Монитор: {monitor}\n"
+                f"Непрозрачность: {self.settings.opacity:.0%}\n"
+                "Стрелки  Перемещение\n"
+                "Shift + стрелки  Ускорение\n"
+                "+ / -  Непрозрачность\n"
+                "Tab  Следующий монитор\n"
+                "Enter  Сохранить\n"
+                "Esc  Отменить"
+            )
+            color = "#93b4ed"
+
         elif self._state == AppState.STOPPING:
             title = "Остановка..."
             details = "Освобождение устройств ввода"
@@ -161,6 +194,7 @@ class Overlay(QWidget):
                 details = (
                     "Ctrl+X  Запись\n"
                     "Ctrl+B  Воспроизведение\n"
+                    "Ctrl+Alt+O  Настройка оверлея\n"
                     "Ctrl+Alt+H  Скрыть оверлей\n"
                     "Ctrl+Alt+Q  Выход\n"
                     "Ctrl+H  Свернуть подсказки"
@@ -178,3 +212,4 @@ class Overlay(QWidget):
 
         active = self._state != AppState.IDLE
         self.setVisible(self.settings.visible or active)
+

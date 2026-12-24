@@ -12,6 +12,7 @@ from src.core.hotkeys import HotkeyAction
 from src.core.state import AppState
 from src.storage.settings import AppSettings, SettingsStorage
 from src.ui.overlay import Overlay
+from src.ui.overlay_configurator import OverlayConfigurator
 
 
 def main() -> int:
@@ -31,10 +32,24 @@ def main() -> int:
 
     overlay = Overlay(settings.overlay)
 
+    def finish_configuration(save: bool) -> None:
+        controller.machine.transition(AppState.IDLE)
+        overlay.set_state(AppState.IDLE)
+
+        if save:
+            settings_storage.save(settings)
+
+    configurator = OverlayConfigurator(
+        overlay, finish_configuration
+    )
+    overlay.key_handler = configurator.handle_key
+
     previous_state = controller.state
 
     def emergency_stop() -> None:
         try:
+            if configurator.active:
+                configurator.finish(False)
             controller.emergency_stop()
             print("Emergency stop requested", flush=True)
         except Exception as error:
@@ -53,6 +68,18 @@ def main() -> int:
 
             if action == HotkeyAction.EMERGENCY_STOP:
                 emergency_stop()
+                return
+
+            if action == HotkeyAction.OVERLAY_SETTINGS:
+                if controller.state == AppState.IDLE:
+                    controller.machine.transition(AppState.CONFIGURING)
+                    overlay.set_state(AppState.CONFIGURING)
+                    configurator.start()
+                elif configurator.active:
+                    configurator.finish(True)
+                return
+
+            if configurator.active:
                 return
 
             if action == HotkeyAction.RECORD:
@@ -118,6 +145,8 @@ def main() -> int:
 
     def shutdown() -> None:
         timer.stop()
+        if configurator.active:
+            configurator.finish(False)
         overlay.close()
         emergency.stop()
         manager.unregister()
@@ -147,5 +176,6 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
 
 
