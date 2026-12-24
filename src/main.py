@@ -10,6 +10,8 @@ from src.backends.hotkey_manager import HotkeyManager
 from src.core.controller import ApplicationController
 from src.core.hotkeys import HotkeyAction
 from src.core.state import AppState
+from src.storage.settings import AppSettings, SettingsStorage
+from src.ui.overlay import Overlay
 
 
 def main() -> int:
@@ -18,6 +20,16 @@ def main() -> int:
 
     root = Path(__file__).resolve().parents[1]
     controller = ApplicationController(root / "recordings")
+
+    settings_storage = SettingsStorage(root / "settings.json")
+
+    try:
+        settings = settings_storage.load()
+    except Exception as error:
+        print(f"Settings error: {error}", flush=True)
+        settings = AppSettings()
+
+    overlay = Overlay(settings.overlay)
 
     previous_state = controller.state
 
@@ -59,7 +71,13 @@ def main() -> int:
                 elif controller.state == AppState.PLAYING:
                     controller.stop_playback()
 
+            elif action == HotkeyAction.OVERLAY_VISIBILITY:
+                overlay.toggle_visibility()
+                settings_storage.save(settings)
+
             elif action == HotkeyAction.HELP:
+                overlay.toggle_hints()
+                settings_storage.save(settings)
                 print(
                     "Ctrl+X: Record | Ctrl+B: Play | "
                     "F12 / Ctrl+Alt+Esc: Stop",
@@ -74,6 +92,7 @@ def main() -> int:
 
         controller.poll()
         current = controller.state
+        overlay.set_state(current)
 
         if current != previous_state:
             print(f"State: {current.value}", flush=True)
@@ -99,6 +118,7 @@ def main() -> int:
 
     def shutdown() -> None:
         timer.stop()
+        overlay.close()
         emergency.stop()
         manager.unregister()
         controller.emergency_stop()
@@ -127,4 +147,5 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
 

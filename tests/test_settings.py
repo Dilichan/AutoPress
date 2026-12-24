@@ -15,7 +15,7 @@ def test_default_settings(tmp_path: Path) -> None:
     settings = storage.load()
 
     assert settings.overlay.opacity == 0.85
-    assert settings.overlay.hints_visible
+    assert not settings.overlay.hints_visible
     assert settings.repeat_playback
 
 
@@ -47,3 +47,4 @@ def test_negative_monitor_coordinates() -> None:
 
     assert settings.x == -1920
     assert settings.y == -1080
+

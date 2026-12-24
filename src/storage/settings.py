@@ -10,7 +10,7 @@ class OverlaySettings(BaseModel):
     x: int | None = None
     y: int | None = None
     monitor: str | None = None
-    hints_visible: bool = True
+    hints_visible: bool = False
     visible: bool = True
 
 
@@ -49,3 +49,4 @@ class SettingsStorage:
             encoding="utf-8",
         )
         temporary.replace(self.path)
+

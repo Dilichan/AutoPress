@@ -1,0 +1,180 @@
+﻿from time import monotonic
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import (
+    QApplication,
+    QLabel,
+    QVBoxLayout,
+    QWidget,
+)
+
+from src.core.state import AppState
+from src.storage.settings import OverlaySettings
+
+
+class Overlay(QWidget):
+    def __init__(self, settings: OverlaySettings) -> None:
+        super().__init__()
+
+        self.settings = settings
+        self._state = AppState.IDLE
+        self._started = monotonic()
+
+        self.setWindowFlags(
+            Qt.WindowType.Tool
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.WindowTransparentForInput
+            | Qt.WindowType.WindowDoesNotAcceptFocus
+        )
+
+        self.setAttribute(
+            Qt.WidgetAttribute.WA_ShowWithoutActivating
+        )
+        self.setAttribute(
+            Qt.WidgetAttribute.WA_TranslucentBackground
+        )
+
+        self.setWindowOpacity(settings.opacity)
+
+        self.panel = QWidget(self)
+        self.panel.setObjectName("panel")
+        self.panel.setStyleSheet("""
+            QWidget#panel {
+                background-color: #171b22;
+                border: 1px solid #343b46;
+                border-radius: 10px;
+            }
+            QLabel {
+                color: #e5e7eb;
+                background: transparent;
+                border: none;
+                font-family: Segoe UI;
+                font-size: 13px;
+            }
+        """)
+
+        self.heading = QLabel()
+        self.details = QLabel()
+        self.details.setWordWrap(True)
+
+        content = QVBoxLayout(self.panel)
+        content.setContentsMargins(14, 10, 14, 10)
+        content.setSpacing(6)
+        content.addWidget(self.heading)
+        content.addWidget(self.details)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.panel)
+
+        self.setFixedWidth(320)
+
+        self._timer = QTimer(self)
+        self._timer.setInterval(100)
+        self._timer.timeout.connect(self.refresh)
+        self._timer.start()
+
+        self.refresh()
+        self.restore_position()
+
+    def restore_position(self) -> None:
+        screen = next(
+            (
+                item for item in QApplication.screens()
+                if item.name() == self.settings.monitor
+            ),
+            QApplication.primaryScreen(),
+        )
+
+        if screen is None:
+            return
+
+        area = screen.availableGeometry()
+
+        x = self.settings.x
+        y = self.settings.y
+
+        if x is None:
+            x = area.right() - self.width() - 15
+
+        if y is None:
+            y = area.top() + 16
+
+        x = max(
+            area.left(),
+            min(x, area.right() - self.width() + 1),
+        )
+        y = max(
+            area.top(),
+            min(y, area.bottom() - self.height() + 1),
+        )
+
+        self.move(x, y)
+
+    def set_state(self, state: AppState) -> None:
+        if state != self._state:
+            self._state = state
+            self._started = monotonic()
+
+        self.refresh()
+
+    def toggle_hints(self) -> None:
+        self.settings.hints_visible = not self.settings.hints_visible
+        self.refresh()
+
+    def toggle_visibility(self) -> None:
+        self.settings.visible = not self.settings.visible
+        self.refresh()
+
+    def refresh(self) -> None:
+        elapsed = monotonic() - self._started
+        minutes, seconds = divmod(elapsed, 60)
+        timestamp = f"{int(minutes):02d}:{seconds:04.1f}"
+
+        color = "#e5e7eb"
+
+        if self._state == AppState.RECORDING:
+            title = f"REC   Запись   {timestamp}"
+            details = "Ctrl+X  Сохранить\nF12  Отменить"
+            color = "#f87171"
+
+        elif self._state == AppState.PLAYING:
+            title = f"PLAY   Воспроизведение   {timestamp}"
+            details = "Ctrl+B  Остановить\nF12  Аварийная остановка"
+            color = "#4ade80"
+
+        elif self._state == AppState.STOPPING:
+            title = "Остановка..."
+            details = "Освобождение устройств ввода"
+            color = "#fbbf24"
+
+        elif self._state == AppState.ERROR:
+            title = "Ошибка"
+            details = "Подробности в консоли"
+            color = "#f87171"
+
+        else:
+            title = "Авто нажал"
+
+            if self.settings.hints_visible:
+                details = (
+                    "Ctrl+X  Запись\n"
+                    "Ctrl+B  Воспроизведение\n"
+                    "Ctrl+Alt+H  Скрыть оверлей\n"
+                    "Ctrl+Alt+Q  Выход\n"
+                    "Ctrl+H  Свернуть подсказки"
+                )
+            else:
+                details = "Ctrl+H  Показать подсказки"
+
+        self.heading.setText(title)
+        self.heading.setStyleSheet(
+            f"color: {color}; font-weight: 600;"
+        )
+        self.details.setText(details)
+
+        self.adjustSize()
+
+        active = self._state != AppState.IDLE
+        self.setVisible(self.settings.visible or active)

@@ -11,3 +11,5 @@ settings.json
 *.log
 
 .pytest_tmp/
+
+/settings.json
