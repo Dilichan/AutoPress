@@ -14,6 +14,7 @@ from src.storage.settings import AppSettings, SettingsStorage
 from src.ui.macro_library import MacroLibrary
 from src.ui.overlay import Overlay
 from src.ui.overlay_configurator import OverlayConfigurator
+from src.ui.tray import ApplicationTray
 
 
 def main() -> int:
@@ -192,6 +193,11 @@ def main() -> int:
         except Exception as error:
             print(f"Error: {error}", flush=True)
 
+    tray = ApplicationTray(
+        handle_hotkey,
+        root / "recordings",
+    )
+
     def poll() -> None:
         nonlocal previous_state
 
@@ -204,6 +210,7 @@ def main() -> int:
         overlay.set_state(current)
 
         if current != previous_state:
+            tray.set_state(current)
             print(f"State: {current.value}", flush=True)
             previous_state = current
 
@@ -220,6 +227,8 @@ def main() -> int:
         manager.unregister()
         return 1
 
+    tray.show()
+
     timer = QTimer()
     timer.setInterval(30)
     timer.timeout.connect(poll)
@@ -227,6 +236,7 @@ def main() -> int:
 
     def shutdown() -> None:
         timer.stop()
+        tray.close()
         if library is not None:
             library.reject()
         if configurator.active:
@@ -260,6 +270,7 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
 
 
 

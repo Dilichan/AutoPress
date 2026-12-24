@@ -1,0 +1,159 @@
+﻿from collections.abc import Callable
+from pathlib import Path
+
+from PySide6.QtCore import QObject, Qt, QUrl
+from PySide6.QtGui import (
+    QColor,
+    QDesktopServices,
+    QIcon,
+    QPainter,
+    QPen,
+    QPixmap,
+)
+from PySide6.QtWidgets import QMenu, QSystemTrayIcon
+
+from src.core.hotkeys import HotkeyAction
+from src.core.state import AppState
+
+STATE_COLORS = {
+    AppState.IDLE: "#94a3b8",
+    AppState.RECORDING: "#ef4444",
+    AppState.PLAYING: "#22c55e",
+    AppState.STOPPING: "#eab308",
+    AppState.ERROR: "#f97316",
+}
+
+STATE_LABELS = {
+    AppState.IDLE: "Ожидание",
+    AppState.RECORDING: "Запись",
+    AppState.PLAYING: "Воспроизведение",
+    AppState.STOPPING: "Остановка",
+    AppState.ERROR: "Ошибка",
+    AppState.CONFIGURING: "Настройка",
+    AppState.SELECTING_MACRO: "Выбор макроса",
+}
+
+
+def make_icon(color: str) -> QIcon:
+    pixmap = QPixmap(64, 64)
+    pixmap.fill(Qt.GlobalColor.transparent)
+
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor("#202630"))
+    painter.drawRoundedRect(2, 2, 60, 60, 14, 14)
+
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.setPen(QPen(QColor(color), 4))
+    painter.drawRoundedRect(19, 11, 26, 42, 13, 13)
+    painter.drawLine(32, 12, 32, 28)
+    painter.drawLine(19, 29, 45, 29)
+
+    painter.end()
+
+    return QIcon(pixmap)
+
+
+class ApplicationTray(QObject):
+    def __init__(
+        self,
+        callback: Callable[[HotkeyAction], None],
+        recordings: Path,
+    ) -> None:
+        super().__init__()
+
+        self.callback = callback
+        self.recordings = recordings
+
+        self.tray = QSystemTrayIcon(self)
+        self.menu = QMenu()
+
+        self.status = self.menu.addAction("Ожидание")
+        self.status.setEnabled(False)
+
+        self.menu.addSeparator()
+
+        self.library = self.menu.addAction(
+            "Библиотека макросов"
+        )
+        self.library.triggered.connect(
+            lambda: callback(HotkeyAction.MACROS)
+        )
+
+        self.visibility = self.menu.addAction(
+            "Показать / скрыть оверлей"
+        )
+        self.visibility.triggered.connect(
+            lambda: callback(HotkeyAction.OVERLAY_VISIBILITY)
+        )
+
+        self.configuration = self.menu.addAction(
+            "Настройка оверлея"
+        )
+        self.configuration.triggered.connect(
+            lambda: callback(HotkeyAction.OVERLAY_SETTINGS)
+        )
+
+        folder = self.menu.addAction("Открыть папку записей")
+        folder.triggered.connect(self.open_recordings)
+
+        self.menu.addSeparator()
+
+        self.stop = self.menu.addAction(
+            "Аварийная остановка"
+        )
+        self.stop.triggered.connect(
+            lambda: callback(HotkeyAction.EMERGENCY_STOP)
+        )
+
+        exit_action = self.menu.addAction("Выход")
+        exit_action.triggered.connect(
+            lambda: callback(HotkeyAction.EXIT)
+        )
+
+        self.tray.setContextMenu(self.menu)
+        self.tray.activated.connect(self.on_activated)
+
+        self.set_state(AppState.IDLE)
+
+    def show(self) -> None:
+        self.tray.show()
+
+    def close(self) -> None:
+        self.tray.hide()
+
+    def open_recordings(self) -> None:
+        QDesktopServices.openUrl(
+            QUrl.fromLocalFile(str(self.recordings.resolve()))
+        )
+
+    def on_activated(
+        self, reason: QSystemTrayIcon.ActivationReason
+    ) -> None:
+        if reason == QSystemTrayIcon.ActivationReason.DoubleClick:
+            self.callback(HotkeyAction.MACROS)
+
+    def set_state(self, state: AppState) -> None:
+        label = STATE_LABELS.get(state, state.value)
+        color = STATE_COLORS.get(state, "#60a5fa")
+
+        self.tray.setIcon(make_icon(color))
+        self.tray.setToolTip(f"Авто нажал\n{label}")
+        self.status.setText(f"Состояние: {label}")
+
+        idle = state == AppState.IDLE
+
+        self.library.setEnabled(idle)
+        self.configuration.setEnabled(idle)
+        self.visibility.setEnabled(idle)
+
+        self.stop.setEnabled(
+            state in (
+                AppState.RECORDING,
+                AppState.PLAYING,
+                AppState.CONFIGURING,
+                AppState.SELECTING_MACRO,
+            )
+        )
