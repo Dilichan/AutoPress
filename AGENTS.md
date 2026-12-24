@@ -42,3 +42,46 @@
 - Main branch: main.
 - Use descriptive commits.
 - Never commit recordings or local settings.
+
+## Overlay-first interface
+- Use an overlay-first architecture without a mandatory main window.
+- All primary functionality must be accessible through keyboard shortcuts.
+- Support system tray operation and overlay restoration.
+- Provide contextual help based on the current application state.
+- Follow progressive disclosure UX principles.
+- Allow users to collapse and expand keyboard shortcut hints.
+- Keep a minimal help hint when idle and hints are collapsed.
+- Always indicate active recording and playback.
+- Keep emergency cancellation available in every mode.
+- Support configurable overlay opacity from 20 to 100 percent.
+- Support keyboard-controlled overlay positioning.
+- Support keyboard-controlled monitor selection.
+- Persist overlay position, opacity, monitor and help preferences.
+- Restore a safe default position if a monitor becomes unavailable.
+- Do not steal application focus during normal overlay operation.
+- Allow mouse input to pass through the passive overlay.
+- Provide keyboard-controlled macro selection and management.
+- Support configurable global keyboard shortcuts.
+- Detect and report keyboard shortcut registration conflicts.
+- Exclude application control shortcuts from recorded macros.
+- Use a centralized application state machine.
+- Prevent recording and playback from running simultaneously.
+
+## Multi-monitor support
+- Support the entire Windows virtual desktop.
+- Support negative monitor coordinates.
+- Support different resolutions and per-monitor DPI scaling.
+- Keep native input coordinates separate from Qt logical coordinates.
+- Handle monitor connection and disconnection.
+- Validate display configuration before macro playback.
+- Warn users when the display configuration differs from the recording.
+- Test recording and playback across multiple monitors.
+
+## UX and implementation references
+- https://www.nngroup.com/articles/help-and-documentation/
+- https://www.nngroup.com/articles/onboarding-tutorials/
+- https://learn.microsoft.com/en-us/windows/desktop/uxguide/inter-accessibility
+- https://doc.qt.io/qt-6/highdpi.html
+- https://doc.qt.io/qt-6/qscreen.html
+- https://doc.qt.io/qt-6/qwidget.html
+- https://doc.qt.io/qt-6/qsystemtrayicon.html
