@@ -89,3 +89,108 @@ user32.GetSystemMetrics.restype = C.c_int
 
 user32.GetCursorPos.argtypes = [C.POINTER(W.POINT)]
 user32.GetCursorPos.restype = W.BOOL
+
+
+WH_KEYBOARD_LL = 13
+WH_MOUSE_LL = 14
+HC_ACTION = 0
+
+WM_QUIT = 0x0012
+WM_KEYDOWN = 0x0100
+WM_KEYUP = 0x0101
+WM_SYSKEYDOWN = 0x0104
+WM_SYSKEYUP = 0x0105
+
+WM_MOUSEMOVE = 0x0200
+WM_LBUTTONDOWN = 0x0201
+WM_LBUTTONUP = 0x0202
+WM_RBUTTONDOWN = 0x0204
+WM_RBUTTONUP = 0x0205
+WM_MBUTTONDOWN = 0x0207
+WM_MBUTTONUP = 0x0208
+WM_MOUSEWHEEL = 0x020A
+WM_XBUTTONDOWN = 0x020B
+WM_XBUTTONUP = 0x020C
+WM_MOUSEHWHEEL = 0x020E
+
+LLKHF_EXTENDED = 0x01
+LLKHF_INJECTED = 0x10
+LLMHF_INJECTED = 0x01
+
+PM_NOREMOVE = 0x0000
+
+LRESULT = C.c_ssize_t
+HOOKPROC = C.WINFUNCTYPE(
+    LRESULT, C.c_int, W.WPARAM, W.LPARAM
+)
+
+
+class KeyboardHookData(C.Structure):
+    _fields_ = [
+        ("vkCode", W.DWORD),
+        ("scanCode", W.DWORD),
+        ("flags", W.DWORD),
+        ("time", W.DWORD),
+        ("dwExtraInfo", ULONG_PTR),
+    ]
+
+
+class MouseHookData(C.Structure):
+    _fields_ = [
+        ("pt", W.POINT),
+        ("mouseData", W.DWORD),
+        ("flags", W.DWORD),
+        ("time", W.DWORD),
+        ("dwExtraInfo", ULONG_PTR),
+    ]
+
+
+user32.SetWindowsHookExW.argtypes = [
+    C.c_int,
+    HOOKPROC,
+    W.HINSTANCE,
+    W.DWORD,
+]
+user32.SetWindowsHookExW.restype = W.HANDLE
+
+user32.UnhookWindowsHookEx.argtypes = [W.HANDLE]
+user32.UnhookWindowsHookEx.restype = W.BOOL
+
+user32.CallNextHookEx.argtypes = [
+    W.HANDLE,
+    C.c_int,
+    W.WPARAM,
+    W.LPARAM,
+]
+user32.CallNextHookEx.restype = LRESULT
+
+user32.GetMessageW.argtypes = [
+    C.POINTER(W.MSG),
+    W.HWND,
+    W.UINT,
+    W.UINT,
+]
+user32.GetMessageW.restype = C.c_int
+
+user32.PeekMessageW.argtypes = [
+    C.POINTER(W.MSG),
+    W.HWND,
+    W.UINT,
+    W.UINT,
+    W.UINT,
+]
+user32.PeekMessageW.restype = W.BOOL
+
+user32.PostThreadMessageW.argtypes = [
+    W.DWORD,
+    W.UINT,
+    W.WPARAM,
+    W.LPARAM,
+]
+user32.PostThreadMessageW.restype = W.BOOL
+
+kernel32.GetCurrentThreadId.argtypes = []
+kernel32.GetCurrentThreadId.restype = W.DWORD
+
+kernel32.GetModuleHandleW.argtypes = [W.LPCWSTR]
+kernel32.GetModuleHandleW.restype = W.HMODULE
