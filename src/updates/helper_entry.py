@@ -1,7 +1,10 @@
 import logging
+from pathlib import Path
 
 from src.updates.helper_ready import wait_for_approval
 from src.updates.helper_validation import validate_helper
+from src.updates.parent_identity import validate_parent_process
+from src.updates.process_wait import open_process_for_wait, wait_for_process_exit
 from src.updates.security import UpdateSecurityError
 from src.updates.transaction_journal import journal_name
 from src.updates.update_cycle import run_update_cycle
@@ -25,9 +28,13 @@ def dispatch_update_helper(arguments: list[str]) -> int | None:
         if not 0 < parent_pid <= 0xFFFFFFFF:
             raise ValueError("Invalid parent process identifier")
 
-        validate_helper(transaction_id)
-        if not wait_for_approval(transaction_id):
-            raise TimeoutError("Update approval timed out")
+        transaction = validate_helper(transaction_id)
+        with open_process_for_wait(parent_pid) as parent_handle:
+            validate_parent_process(parent_handle, Path(transaction.installation.install_path))
+            if not wait_for_approval(transaction_id):
+                raise TimeoutError("Update approval timed out")
+            if not wait_for_process_exit(parent_handle, timeout_ms=60000):
+                raise TimeoutError("Application shutdown timed out")
         return run_update_cycle(transaction_id)
 
     except Exception:

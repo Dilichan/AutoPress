@@ -1,4 +1,4 @@
-﻿from contextlib import contextmanager
+from contextlib import contextmanager
 
 import win32api
 import win32con
@@ -11,7 +11,7 @@ def open_process_for_wait(pid: int):
         raise ValueError("Invalid process identifier")
 
     handle = win32api.OpenProcess(
-        win32con.SYNCHRONIZE,
+        win32con.SYNCHRONIZE | 0x1000,
         False,
         pid,
     )
@@ -41,4 +41,3 @@ def wait_for_process_exit(
         return False
 
     raise OSError(f"Unexpected process wait result: {result}")
-
