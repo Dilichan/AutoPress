@@ -18,6 +18,7 @@ from src.version import APP_VERSION
 class SettingsDialog(QDialog):
     changed = Signal()
     position_reset = Signal()
+    autostart_changed = Signal(bool)
 
     def __init__(self, settings: AppSettings) -> None:
         super().__init__()
@@ -86,6 +87,16 @@ class SettingsDialog(QDialog):
         self.edit_position = False
 
         layout = QVBoxLayout(self)
+
+        application_group = QGroupBox("Приложение")
+        application_layout = QVBoxLayout(application_group)
+
+        self.autostart = QCheckBox("Запускать при входе в Windows")
+        self.autostart.setEnabled(False)
+        self.autostart.toggled.connect(self.autostart_changed.emit)
+
+        application_layout.addWidget(self.autostart)
+        layout.addWidget(application_group)
 
         overlay_group = QGroupBox("Оверлей")
         overlay_layout = QFormLayout(overlay_group)
@@ -181,6 +192,20 @@ class SettingsDialog(QDialog):
             self.auto_update,
         ):
             checkbox.toggled.connect(self.notify_changed)
+
+    def set_autostart_state(
+        self,
+        enabled: bool,
+        available: bool,
+        reason: str = "",
+    ) -> None:
+        previous = self.autostart.blockSignals(True)
+        try:
+            self.autostart.setChecked(enabled)
+            self.autostart.setEnabled(available)
+            self.autostart.setToolTip(reason)
+        finally:
+            self.autostart.blockSignals(previous)
 
     def notify_changed(self) -> None:
         self.changed.emit()

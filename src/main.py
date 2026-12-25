@@ -6,6 +6,7 @@ from time import monotonic, sleep
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
+from src.backends.autostart import AutostartManager
 from src.backends.emergency import EmergencyMonitor
 from src.backends.hotkey_manager import HotkeyManager
 from src.core.controller import ApplicationController
@@ -274,6 +275,45 @@ def main() -> int:
             return
 
         dialog = SettingsDialog(settings)
+
+        try:
+            autostart = AutostartManager()
+
+            def refresh_autostart() -> None:
+                available = autostart.available()
+                enabled = autostart.enabled()
+
+                dialog.set_autostart_state(
+                    enabled,
+                    available or enabled,
+                    "" if available or enabled else "Требуется защищённая установка AutoPress.",
+                )
+
+            def change_autostart(enabled: bool) -> None:
+                try:
+                    autostart.set_enabled(enabled)
+                    refresh_autostart()
+                    logger.info("Windows autostart: %s", enabled)
+                except Exception:
+                    logger.exception("Autostart configuration failed")
+                    try:
+                        refresh_autostart()
+                    except Exception:
+                        dialog.set_autostart_state(False, False, "Не удалось проверить автозапуск.")
+
+                    QMessageBox.warning(
+                        dialog,
+                        "AutoPress",
+                        "Не удалось изменить автозапуск. Подробности в журнале.",
+                    )
+
+            refresh_autostart()
+            dialog.autostart_changed.connect(change_autostart)
+
+        except Exception:
+            logger.exception("Autostart initialization failed")
+            dialog.set_autostart_state(False, False, "Планировщик заданий недоступен.")
+
         settings_dialog = dialog
         overlay.settings_open = True
 
