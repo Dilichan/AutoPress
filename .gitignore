@@ -27,3 +27,5 @@ dist/
 
 # Performance profiling
 *.prof
+
+.venv-build/

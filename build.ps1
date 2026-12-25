@@ -2,10 +2,18 @@
 Set-Location $PSScriptRoot
 
 $python = ".\.venv\Scripts\python.exe"
+$buildPython = ".\.venv-build\Scripts\python.exe"
 
 if (!(Test-Path $python)) {
-    throw "Python virtual environment not found"
+    throw "Development environment not found"
 }
+
+if (!(Test-Path $buildPython)) {
+    throw "Build environment not found"
+}
+
+& $buildPython -m pip check
+if ($LASTEXITCODE -ne 0) { throw "Build dependencies check failed" }
 
 & $python -m ruff check src tests scripts
 if ($LASTEXITCODE -ne 0) { throw "Ruff check failed" }
@@ -22,10 +30,11 @@ if ($LASTEXITCODE -ne 0) { throw "Icon generation failed" }
 & $python -m scripts.generate_version
 if ($LASTEXITCODE -ne 0) { throw "Version generation failed" }
 
-& $python -m PyInstaller `
+& $buildPython -m PyInstaller `
     --noconfirm `
     --clean `
-    --onefile --hidden-import win32timezone `
+    --onefile `
+    --hidden-import win32timezone `
     --windowed `
     --uac-admin `
     --name "AutoPress" `
@@ -45,4 +54,3 @@ $file | Select-Object Name, @{N="SizeMB";E={[math]::Round($_.Length/1MB,2)}}
 $file.VersionInfo | Select-Object ProductName, ProductVersion, FileVersion, FileDescription
 
 Write-Host "AutoPress build completed successfully" -ForegroundColor Green
-
