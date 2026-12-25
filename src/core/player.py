@@ -8,6 +8,7 @@ from src.core.events import Macro
 from src.core.playback_diagnostics import compare_macros
 from src.core.playback_mode import PlaybackMode
 from src.core.playback_parameters import PlaybackParameters
+from src.core.test_scenario import build_test_scenario
 
 logger = logging.getLogger("autopress.playback")
 
@@ -96,6 +97,18 @@ class MacroPlayer:
             while not self._stop.is_set():
                 cycle += 1
                 cycle_macro = macro
+
+                if mode is PlaybackMode.VARIATION:
+                    bounds = self.backend.screen_bounds()
+
+                    if bounds is not None:
+                        cycle_macro = build_test_scenario(
+                            macro,
+                            parameters or PlaybackParameters(),
+                            bounds,
+                            direction=1 if cycle % 2 else -1,
+                        )
+
                 with self._state_lock:
                     self._cycle_macro = cycle_macro
                     self._progress = PlaybackProgress(cycle, -1, total)
