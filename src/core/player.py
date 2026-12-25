@@ -95,11 +95,12 @@ class MacroPlayer:
 
             while not self._stop.is_set():
                 cycle += 1
+                cycle_macro = macro
                 with self._state_lock:
-                    self._cycle_macro = macro
+                    self._cycle_macro = cycle_macro
                     self._progress = PlaybackProgress(cycle, -1, total)
 
-                diagnostics = compare_macros(macro, macro)
+                diagnostics = compare_macros(macro, cycle_macro)
 
                 logger.info(
                     "Playback cycle=%d mode=%s changed=%d/%d "
@@ -116,7 +117,7 @@ class MacroPlayer:
 
                 started = perf_counter()
 
-                for index, event in enumerate(macro.events):
+                for index, event in enumerate(cycle_macro.events):
                     delay = max(
                         0.0,
                         started + event.time - perf_counter(),
@@ -132,7 +133,7 @@ class MacroPlayer:
 
                 remaining = max(
                     0.0,
-                    started + macro.duration - perf_counter(),
+                    started + cycle_macro.duration - perf_counter(),
                 )
 
                 if self._stop.wait(remaining):
