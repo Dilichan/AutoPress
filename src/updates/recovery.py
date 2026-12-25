@@ -105,3 +105,37 @@ def ensure_no_pending_installations() -> None:
                         f"{transaction.transaction_id} "
                         f"({transaction.state.value})"
                     )
+
+
+def recover_prepared_installations() -> int:
+    from src.updates.install_abort import abort_prepared_installation
+
+    recovered = 0
+
+    with update_mutex() as acquired:
+        if not acquired:
+            raise UpdateSecurityError("Update lifecycle is busy")
+
+        pending: list[str] = []
+
+        with open_update_storage() as (root, handles):
+            for entry in (root / "updater").iterdir():
+                match = JOURNAL_FILE.fullmatch(entry.name)
+
+                if match is None:
+                    continue
+
+                transaction = load_transaction(
+                    handles["updater"],
+                    match.group(1),
+                )
+
+                if transaction.state == TransactionState.PREPARED:
+                    pending.append(transaction.transaction_id)
+
+        for identifier in pending:
+            abort_prepared_installation(identifier)
+            recovered += 1
+            logger.info("Prepared installation aborted: %s", identifier)
+
+    return recovered

@@ -20,6 +20,7 @@ from src.updates.native_fs import (
     mark_file_for_deletion,
     open_relative_binary_file,
 )
+from src.updates.recovery import recover_prepared_installations
 from src.updates.security import (
     UpdateSecurityError,
     create_secure_directory,
@@ -107,6 +108,7 @@ def run_test(*, confirm: bool, abort: bool = False) -> None:
             print("PASS: Signed transaction prepared")
 
             if abort:
+                assert recover_prepared_installations() >= 1
                 transaction = recover_installation(identifier)
 
                 assert transaction.state == TransactionState.ABORTED

@@ -5,6 +5,7 @@ from src.updates import session
 
 
 def prepare_session(monkeypatch, acquired=True, recovery_error=False):
+    monkeypatch.setattr("src.updates.session.recover_prepared_installations", lambda: 0)
     monkeypatch.setattr("src.updates.session.ensure_no_pending_installations", lambda: None)
     events = []
 
