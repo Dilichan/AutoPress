@@ -39,3 +39,43 @@ def test_random_scenario_limits(seed: int) -> None:
         assert abs(after.y - before.y) <= 5
         assert 0.997 <= after.time - previous <= 1.003
         previous = after.time
+
+
+@pytest.mark.parametrize("seed", range(100))
+def test_random_hold_duration(seed: int) -> None:
+    from src.core.events import KeyboardEvent, MouseButtonEvent
+
+    original = Macro(
+        duration=4,
+        events=[
+            KeyboardEvent(time=0, vk=65, scan=30, pressed=True),
+            MouseButtonEvent(
+                time=1, x=100, y=200, button="left", pressed=True
+            ),
+            KeyboardEvent(time=2, vk=65, scan=30, pressed=False),
+            MouseButtonEvent(
+                time=3, x=100, y=200, button="left", pressed=False
+            ),
+        ],
+    )
+
+    scenario = build_random_test_scenario(
+        original,
+        PlaybackParameters(5, 0.3),
+        ScreenBounds(0, 0, 2560, 1440),
+        seed,
+    )
+
+    keyboard_hold = scenario.events[2].time - scenario.events[0].time
+    mouse_hold = scenario.events[3].time - scenario.events[1].time
+
+    assert 1.994 - 1e-9 <= keyboard_hold <= 2.006 + 1e-9
+    assert 1.994 - 1e-9 <= mouse_hold <= 2.006 + 1e-9
+
+    for before, after in zip(
+        original.events, scenario.events, strict=True
+    ):
+        excluded = {"time", "x", "y"}
+        assert before.model_dump(exclude=excluded) == after.model_dump(
+            exclude=excluded
+        )
