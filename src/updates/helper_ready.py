@@ -6,6 +6,7 @@ import win32api
 import win32event
 import win32security
 
+from src.updates.event_security import validate_ready_event
 from src.updates.security import UpdateSecurityError, require_elevation
 from src.updates.transaction_journal import journal_name
 
@@ -42,6 +43,7 @@ def create_ready_event(
         if already_exists:
             raise UpdateSecurityError("Update readiness event already exists")
 
+        validate_ready_event(handle)
         yield handle
     finally:
         win32api.CloseHandle(handle)
@@ -69,12 +71,13 @@ def signal_ready(transaction_id: str) -> None:
     require_elevation()
 
     handle = win32event.OpenEvent(
-        0x0002,
+        0x00020002,
         False,
         ready_event_name(transaction_id),
     )
 
     try:
+        validate_ready_event(handle)
         win32event.SetEvent(handle)
     finally:
         win32api.CloseHandle(handle)
