@@ -60,7 +60,6 @@ class OccupiedIndex:
             raise ValueError("Invalid gap")
 
         size = self.cell_size
-        checked: set[Rect] = set()
 
         left = (rect.x - gap) // size
         right = (rect.right + gap) // size
@@ -69,11 +68,12 @@ class OccupiedIndex:
 
         for y in range(top, bottom + 1):
             for x in range(left, right + 1):
-                for other in self._cells.get((x, y), []):
-                    if other in checked:
+                for other in self._cells.get((x, y), ()):
+                    if x != max(left, other.x // size):
                         continue
 
-                    checked.add(other)
+                    if y != max(top, other.y // size):
+                        continue
 
                     if rect.intersects(other, gap):
                         return True
