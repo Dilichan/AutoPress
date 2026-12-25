@@ -84,6 +84,13 @@ class UpdateController(QObject):
             logger.exception("Unable to start update download")
             dialog.set_error("Не удалось начать скачивание.")
 
+    def transfer_downloaded(self) -> Path:
+        path = self.downloaded_path
+        if path is None or self.manager.busy or self._closed:
+            raise RuntimeError("No completed update available for transfer")
+        self.downloaded_path = None
+        return path
+
     def discard_downloaded(self) -> None:
         path = self.downloaded_path
 
