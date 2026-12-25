@@ -1,4 +1,4 @@
-from collections.abc import Callable
+﻿from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, QUrl
@@ -99,6 +99,9 @@ class ApplicationTray(QObject):
         folder = self.menu.addAction("Открыть папку записей")
         folder.triggered.connect(self.open_recordings)
 
+        logs = self.menu.addAction("Открыть папку журналов")
+        logs.triggered.connect(self.open_logs)
+
         self.menu.addSeparator()
 
         self.stop = self.menu.addAction(
@@ -123,6 +126,13 @@ class ApplicationTray(QObject):
 
     def close(self) -> None:
         self.tray.hide()
+
+    def open_logs(self) -> None:
+        directory = self.recordings.parent / "logs"
+        directory.mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(
+            QUrl.fromLocalFile(str(directory.resolve()))
+        )
 
     def open_recordings(self) -> None:
         QDesktopServices.openUrl(
@@ -157,3 +167,4 @@ class ApplicationTray(QObject):
                 AppState.SELECTING_MACRO,
             )
         )
+
