@@ -1,71 +1,537 @@
-﻿from time import perf_counter
+import argparse
+import json
+from collections.abc import Callable
+from dataclasses import asdict
+from hashlib import sha256
+from math import ceil, cos, pi, sin
+from pathlib import Path
+from random import Random
+from time import perf_counter, process_time
 
+import win32api
+import win32process
+from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QApplication
 
-from src.core.scenario import Scenario, ScenarioAction
+from scripts.benchmark_workload import create_macro, validate_variation
+from src.core.monitor_geometry import MonitorGeometry
+from src.core.playback_diagnostics import compare_macros
+from src.core.playback_parameters import PlaybackParameters
+from src.core.scenario import Scenario, ScenarioAction, build_scenario
+from src.core.screen_bounds import ScreenBounds
+from src.core.variation_scenario import (
+    build_variation_scenario,
+    generate_variation_seed,
+)
 from src.ui.scenario_overlay import ScenarioOverlay
+from src.version import APP_VERSION
+
+PROFILES = {
+    "standard": (10_000, 500, 500, 5),
+    "heavy": (100_000, 5_000, 2_000, 10),
+    "extreme": (1_000_000, 50_000, 10_000, 3),
+}
+
+PATTERNS = (
+    "linear",
+    "dense",
+    "random_walk",
+    "scatter",
+    "stationary",
+    "zigzag",
+    "spiral",
+    "edge_tracking",
+    "corner_jumps",
+    "clustered",
+    "keyboard_only",
+    "keyboard_exact",
+    "mixed_input",
+)
+
+WIDTH = 2560
+HEIGHT = 1440
+SEED = 42
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise RuntimeError(message)
+
+
+def memory_mb() -> dict[str, float]:
+    info = win32process.GetProcessMemoryInfo(
+        win32api.GetCurrentProcess()
+    )
+    return {
+        "working_set_mb": round(info["WorkingSetSize"] / 1048576, 2),
+        "peak_working_set_mb": round(
+            info["PeakWorkingSetSize"] / 1048576, 2
+        ),
+        "commit_mb": round(info["PagefileUsage"] / 1048576, 2),
+        "peak_commit_mb": round(info["PeakPagefileUsage"] / 1048576, 2),
+        "page_fault_count": float(info["PageFaultCount"]),
+    }
+
+
+def statistics(samples: list[float]) -> dict[str, float]:
+    ordered = sorted(samples)
+
+    def percentile(value: float) -> float:
+        index = max(0, ceil(len(ordered) * value) - 1)
+        return round(ordered[index], 3)
+
+    return {
+        "mean_ms": round(sum(samples) / len(samples), 3),
+        "p50_ms": percentile(0.50),
+        "p95_ms": percentile(0.95),
+        "p99_ms": percentile(0.99),
+        "max_ms": round(max(samples), 3),
+    }
+
+
+def measure(operation: Callable[[], None]) -> float:
+    started = perf_counter()
+    operation()
+    return (perf_counter() - started) * 1000
+
+
+def create_scenario(
+    points: int,
+    actions: int,
+    pattern: str,
+    seed: int,
+) -> Scenario:
+    rng = Random(seed)
+    trajectory: list[tuple[int, int]] = []
+
+    x, y = WIDTH // 2, HEIGHT // 2
+
+    for i in range(points):
+        if pattern == "linear":
+            x = 100 + i % (WIDTH - 200)
+            y = 100 + (i * 3) % (HEIGHT - 200)
+        elif pattern == "dense":
+            x = WIDTH // 2 + rng.randint(-100, 100)
+            y = HEIGHT // 2 + rng.randint(-100, 100)
+        elif pattern == "random_walk":
+            x = max(0, min(WIDTH - 1, x + rng.randint(-30, 30)))
+            y = max(0, min(HEIGHT - 1, y + rng.randint(-30, 30)))
+        elif pattern == "stationary":
+            x, y = WIDTH // 2, HEIGHT // 2
+        elif pattern == "zigzag":
+            x = 20 if i % 2 == 0 else WIDTH - 21
+            y = 20 + i % (HEIGHT - 40)
+        elif pattern == "spiral":
+            angle = i * 0.035
+            radius = i / max(1, points - 1)
+            x = round(WIDTH / 2 + (WIDTH / 2 - 20) * radius * cos(angle))
+            y = round(HEIGHT / 2 + (HEIGHT / 2 - 20) * radius * sin(angle))
+        elif pattern == "edge_tracking":
+            perimeter = 2 * (WIDTH + HEIGHT - 2)
+            offset = i % perimeter
+            if offset < WIDTH:
+                x, y = offset, 0
+            elif offset < WIDTH + HEIGHT - 1:
+                x, y = WIDTH - 1, offset - WIDTH + 1
+            elif offset < 2 * WIDTH + HEIGHT - 2:
+                x, y = 2 * WIDTH + HEIGHT - 3 - offset, HEIGHT - 1
+            else:
+                x, y = 0, perimeter - offset
+        elif pattern == "corner_jumps":
+            corners = (
+                (10, 10),
+                (WIDTH - 11, HEIGHT - 11),
+                (WIDTH - 11, 10),
+                (10, HEIGHT - 11),
+            )
+            x, y = corners[i % len(corners)]
+        elif pattern == "clustered":
+            centers = (
+                (WIDTH // 4, HEIGHT // 4),
+                (WIDTH * 3 // 4, HEIGHT // 4),
+                (WIDTH // 4, HEIGHT * 3 // 4),
+                (WIDTH * 3 // 4, HEIGHT * 3 // 4),
+            )
+            cx, cy = centers[(i // 100) % len(centers)]
+            x = cx + rng.randint(-80, 80)
+            y = cy + rng.randint(-80, 80)
+        elif pattern == "keyboard_only":
+            x, y = WIDTH // 2, HEIGHT // 2
+        elif pattern == "mixed_input":
+            x = round(WIDTH / 2 + (WIDTH / 3) * sin(i * pi / 180))
+            y = round(HEIGHT / 2 + (HEIGHT / 3) * cos(i * pi / 90))
+        elif pattern == "scatter":
+            x = rng.randrange(WIDTH)
+            y = rng.randrange(HEIGHT)
+        else:
+            raise ValueError(f"Unknown pattern: {pattern}")
+
+        trajectory.append((x, y))
+
+    scenario_actions = []
+
+    for i in range(actions):
+        index = i * points // actions
+
+        position: tuple[int, int] | None = trajectory[index]
+        label = "A" if pattern == "dense" else "ABCDE"[i % 5]
+
+        if pattern == "stationary":
+            label = "LMB"
+        elif pattern == "keyboard_only":
+            position = None
+            label = ("Ctrl+C", "Ctrl+V", "Enter", "Tab")[i // 100 % 4]
+        elif pattern == "mixed_input":
+            label = ("LMB", "RMB", "Ctrl+A", "WheelUp", "Enter")[i % 5]
+            if i % 5 in (2, 4):
+                position = None
+
+        scenario_actions.append(
+            ScenarioAction(
+                number=i + 1,
+                event_index=index,
+                time=index * 0.001,
+                label=label,
+                position=position,
+            )
+        )
+
+    return Scenario(
+        duration=points * 0.001,
+        trajectory=[] if pattern == "keyboard_only" else trajectory,
+        actions=scenario_actions,
+    )
+
+
+class ProfiledOverlay(ScenarioOverlay):
+    def __init__(self) -> None:
+        super().__init__()
+        self.timings: dict[str, list[float]] = {
+            "trajectory": [],
+            "groups": [],
+            "progress_paint": [],
+        }
+
+    def _draw_trajectory(self, painter: QPainter) -> None:
+        started = perf_counter()
+        try:
+            super()._draw_trajectory(painter)
+        finally:
+            self.timings["trajectory"].append(
+                (perf_counter() - started) * 1000
+            )
+
+    def _draw_groups(self, painter: QPainter) -> None:
+        started = perf_counter()
+        try:
+            super()._draw_groups(painter)
+        finally:
+            self.timings["groups"].append(
+                (perf_counter() - started) * 1000
+            )
+
+    def _draw_progress(self, painter: QPainter) -> None:
+        started = perf_counter()
+        try:
+            super()._draw_progress(painter)
+        finally:
+            self.timings["progress_paint"].append(
+                (perf_counter() - started) * 1000
+            )
+
+
+def benchmark(
+    app: QApplication,
+    points: int,
+    actions: int,
+    updates: int,
+    rebuilds: int,
+    pattern: str,
+) -> dict[str, object]:
+    overlay = ProfiledOverlay()
+    overlay.resize(WIDTH, HEIGHT)
+    overlay.set_monitor(
+        MonitorGeometry(
+            name="Benchmark",
+            x=0,
+            y=0,
+            width=WIDTH,
+            height=HEIGHT,
+            primary=True,
+        )
+    )
+
+    grouping: list[float] = []
+    rendering: list[float] = []
+    progress: list[float] = []
+
+    memory_history: list[dict[str, float]] = []
+    before = memory_mb()
+    started = perf_counter()
+    cpu_started = process_time()
+
+    exact = pattern == "keyboard_exact"
+    workload = "keyboard_only" if exact else pattern
+
+    parameters = PlaybackParameters()
+    bounds = ScreenBounds(0, 0, WIDTH, HEIGHT)
+
+    generation: list[float] = []
+    diagnostics_times: list[float] = []
+    validation_times: list[float] = []
+    scenario_build_times: list[float] = []
+    cycle_diagnostics: list[dict[str, object]] = []
+    fingerprints: set[str] = set()
+
+    try:
+        original = create_macro(
+            create_scenario(points, actions, workload, SEED),
+            points,
+        )
+        original_snapshot = original.model_dump_json()
+        total_events = len(original.events)
+
+        for cycle in range(rebuilds):
+            seed = None if exact else generate_variation_seed()
+
+            tick = perf_counter()
+
+            actual = (
+                original
+                if seed is None
+                else build_variation_scenario(
+                    original, parameters, bounds, seed
+                )
+            )
+
+            generation.append((perf_counter() - tick) * 1000)
+
+            tick = perf_counter()
+            diagnostics = compare_macros(
+                original, actual, bounds=None if exact else bounds
+            )
+            diagnostics_times.append((perf_counter() - tick) * 1000)
+
+            tick = perf_counter()
+
+            if exact:
+                require(actual == original, "Exact mode changed macro")
+            else:
+                validate_variation(original, actual, parameters, bounds)
+                require(
+                    diagnostics.changed_events > 0,
+                    "Variation produced no changes",
+                )
+
+            require(
+                original.model_dump_json() == original_snapshot,
+                "Original macro modified",
+            )
+
+            fingerprint = sha256(
+                actual.model_dump_json().encode("utf-8")
+            ).hexdigest()
+
+            if not exact:
+                require(
+                    fingerprint not in fingerprints,
+                    "Repeated variation scenario",
+                )
+
+            fingerprints.add(fingerprint)
+
+            validation_times.append((perf_counter() - tick) * 1000)
+
+            tick = perf_counter()
+            scenario = build_scenario(actual)
+            scenario_build_times.append((perf_counter() - tick) * 1000)
+
+            cycle_diagnostics.append({
+                "cycle": cycle + 1,
+                "seed": str(seed) if seed is not None else None,
+                "fingerprint": fingerprint,
+                **asdict(diagnostics),
+            })
+
+            print(
+                f"  mode={'EXACT' if exact else 'VARIATION'} | "
+                f"events={total_events} | "
+                f"generation={generation[-1]:.2f} ms | "
+                f"changed={diagnostics.changed_events}",
+                flush=True,
+            )
+
+            grouping_started = perf_counter()
+            overlay.set_scenario(scenario)
+            grouping.append((perf_counter() - grouping_started) * 1000)
+
+            rendering.append(measure(overlay._ensure_cache))
+
+            background = overlay._background
+
+            require(
+                background is not None,
+                "Background cache missing",
+            )
+            require(
+                sum(len(group.actions) for group in overlay._groups)
+                == actions,
+                "Actions lost during grouping",
+            )
+
+            overlay.show()
+            app.processEvents()
+
+            for i in range(updates):
+                index = i * (total_events - 1) // max(1, updates - 1)
+
+                def update(index: int = index) -> None:
+                    overlay.set_progress(index)
+                    overlay.repaint()
+                    app.processEvents()
+
+                progress.append(measure(update))
+
+                require(
+                    overlay._background is background,
+                    "Progress invalidated background cache",
+                )
+
+            require(
+                overlay._completed_index == total_events - 1,
+                "Incorrect final progress",
+            )
+
+            overlay.reset_progress()
+
+            require(
+                overlay._completed_index == -1,
+                "Progress reset failed",
+            )
+
+            memory_history.append({
+                "cycle": float(cycle + 1),
+                "elapsed_seconds": round(perf_counter() - started, 3),
+                **memory_mb(),
+            })
+
+            print(
+                f"  trajectory={overlay.timings['trajectory'][-1]:.2f} ms | "
+                f"groups={overlay.timings['groups'][-1]:.2f} ms",
+                flush=True,
+            )
+
+            print(
+                f"{pattern}: rebuild {cycle + 1}/{rebuilds}, "
+                f"render={rendering[-1]:.2f} ms",
+                flush=True,
+            )
+
+        elapsed = perf_counter() - started
+
+        return {
+            "pattern": pattern,
+            "benchmark_schema": 2,
+            "mode": "exact" if exact else "variation",
+            "total_events": total_events,
+            "trajectory_points": len(scenario.trajectory),
+            "position_tolerance_px": 0 if exact else parameters.position_px,
+            "time_tolerance_percent": 0 if exact else parameters.time_percent,
+            "variation_generation": statistics(generation),
+            "diagnostics": statistics(diagnostics_times),
+            "validation": statistics(validation_times),
+            "scenario_build": statistics(scenario_build_times),
+            "unique_scenarios": len(fingerprints),
+            "cycle_diagnostics": cycle_diagnostics,
+            "points": points,
+            "actions": actions,
+            "groups": len(overlay._groups),
+            "visible_rows": len(overlay._rows),
+            "progress_samples": len(progress),
+            "grouping": statistics(grouping),
+            "rendering": statistics(rendering),
+            "progress": statistics(progress),
+            "components": {
+                name: {
+                    "calls": len(samples),
+                    "total_ms": round(sum(samples), 3),
+                    **statistics(samples),
+                }
+                for name, samples in overlay.timings.items()
+                if samples
+            },
+            "memory_history": memory_history,
+            "cpu_core_percent": round(
+                (process_time() - cpu_started) / max(elapsed, 0.001) * 100,
+                2,
+            ),
+            "memory_before": before,
+            "memory_after": memory_mb(),
+            "elapsed_seconds": round(elapsed, 3),
+            "cpu_seconds": round(process_time() - cpu_started, 3),
+            "correctness": "PASS",
+        }
+
+    finally:
+        overlay.close()
+        overlay.deleteLater()
+        app.processEvents()
 
 
 def main() -> None:
-    app = QApplication([])
-    overlay = ScenarioOverlay()
-    overlay.resize(2560, 1440)
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--profile",
+        choices=PROFILES,
+        default="standard",
+    )
+    parser.add_argument(
+        "--pattern",
+        choices=("all", *PATTERNS),
+        default="all",
+    )
+    args = parser.parse_args()
 
-    trajectory = [
-        (100 + i % 2200, 100 + (i * 3) % 1200)
-        for i in range(10000)
-    ]
+    points, actions, updates, rebuilds = PROFILES[args.profile]
 
-    actions = [
-        ScenarioAction(
-            i + 1,
-            i,
-            i * 0.1,
-            "ABCDE"[i % 5],
-            (
-                100 + (i // 5 % 10) * 220,
-                100 + (i // 50) * 120,
-            ),
-        )
-        for i in range(500)
-    ]
-
-    scenario = Scenario(
-        duration=60,
-        trajectory=trajectory,
-        actions=actions,
+    patterns = (
+        list(PATTERNS)
+        if args.pattern == "all"
+        else [args.pattern]
     )
 
-    started = perf_counter()
-    overlay.set_scenario(scenario)
-    grouping = perf_counter() - started
+    app = QApplication([])
+    results = []
 
-    started = perf_counter()
-    overlay._ensure_cache()
-    rendering = perf_counter() - started
+    for pattern in patterns:
+        result = benchmark(
+            app, points, actions, updates, rebuilds, pattern
+        )
+        results.append(result)
+        print(json.dumps(result, indent=2), flush=True)
 
-    overlay.show()
-    app.processEvents()
+    report = {
+        "version": APP_VERSION,
+        "profile": args.profile,
+        "resolution": [WIDTH, HEIGHT],
+        "seed": SEED,
+        "results": results,
+    }
 
-    started = perf_counter()
+    directory = Path("build") / "benchmarks"
+    directory.mkdir(parents=True, exist_ok=True)
 
-    for i in range(100):
-        overlay.set_progress(i * 5)
-        overlay.repaint()
-        app.processEvents()
+    path = directory / (
+        f"scenario-{APP_VERSION}-{args.profile}-{args.pattern}.json"
+    )
 
-    elapsed = perf_counter() - started
+    path.write_text(
+        json.dumps(report, indent=2),
+        encoding="utf-8",
+    )
 
-    print(f"Trajectory points: {len(trajectory)}")
-    print(f"Actions: {len(actions)}")
-    print(f"Groups: {len(overlay._groups)}")
-    print(f"Visible rows: {len(overlay._rows)}")
-    print(f"Grouping: {grouping * 1000:.2f} ms")
-    print(f"Initial rendering: {rendering * 1000:.2f} ms")
-    print(f"Average progress update: {elapsed * 10:.2f} ms")
-    print(f"Progress updates per second: {100 / elapsed:.2f}")
-
-    overlay.close()
+    print(f"Report: {path}")
+    print("Correctness checks: PASS")
 
 
 if __name__ == "__main__":
