@@ -34,6 +34,9 @@ if ($LASTEXITCODE -ne 0) { throw "Version generation failed" }
     --noconfirm `
     --clean `
     --onefile `
+    --add-data ".\licenses;licenses" `
+    --add-data ".\THIRD_PARTY_NOTICES.md;." `
+    --add-data ".\LICENSE;." `
     --hidden-import win32timezone `
     --windowed `
     --uac-admin `
@@ -54,3 +57,4 @@ $file | Select-Object Name, @{N="SizeMB";E={[math]::Round($_.Length/1MB,2)}}
 $file.VersionInfo | Select-Object ProductName, ProductVersion, FileVersion, FileDescription
 
 Write-Host "AutoPress build completed successfully" -ForegroundColor Green
+

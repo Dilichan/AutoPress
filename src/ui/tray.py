@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
 from src.core.hotkeys import HotkeyAction
 from src.core.state import AppState
+from src.ui.licenses_dialog import LicensesDialog
 
 STATE_COLORS = {
     AppState.IDLE: "#94a3b8",
@@ -108,6 +109,9 @@ class ApplicationTray(QObject):
         self.stop = self.menu.addAction("Аварийная остановка")
         self.stop.triggered.connect(lambda: callback(HotkeyAction.EMERGENCY_STOP))
 
+        licenses = self.menu.addAction("Лицензии")
+        licenses.triggered.connect(self.open_licenses)
+
         exit_action = self.menu.addAction("Выход")
         exit_action.triggered.connect(lambda: callback(HotkeyAction.EXIT))
 
@@ -138,6 +142,10 @@ class ApplicationTray(QObject):
 
     def close(self) -> None:
         self.tray.hide()
+
+    def open_licenses(self) -> None:
+        dialog = LicensesDialog()
+        dialog.exec()
 
     def open_logs(self) -> None:
         directory = self.recordings.parent / "logs"
