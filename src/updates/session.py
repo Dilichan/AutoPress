@@ -3,6 +3,7 @@ from contextlib import ExitStack
 
 from src.updates.mutex import update_mutex
 from src.updates.recovery import (
+    cleanup_completed_installations,
     ensure_no_pending_installations,
     recover_prepared_installations,
     recover_updates,
@@ -31,6 +32,7 @@ class UpdateSession:
             recover_prepared_installations()
             recover_updates()
             ensure_no_pending_installations()
+            cleanup_completed_installations()
 
             self.active = True
             logger.info("Update lifecycle acquired")

@@ -139,3 +139,43 @@ def recover_prepared_installations() -> int:
             logger.info("Prepared installation aborted: %s", identifier)
 
     return recovered
+
+
+def cleanup_completed_installations() -> int:
+    from src.updates.install_cleanup import cleanup_installation
+
+    removed = 0
+
+    with update_mutex() as acquired:
+        if not acquired:
+            raise UpdateSecurityError("Update lifecycle is busy")
+
+        completed: list[str] = []
+
+        with open_update_storage() as (root, handles):
+            for entry in (root / "updater").iterdir():
+                match = JOURNAL_FILE.fullmatch(entry.name)
+
+                if match is None:
+                    continue
+
+                transaction = load_transaction(
+                    handles["updater"],
+                    match.group(1),
+                )
+
+                if transaction.state in TERMINAL_STATES:
+                    completed.append(transaction.transaction_id)
+
+        for identifier in completed:
+            try:
+                cleanup_installation(identifier)
+            except Exception:
+                logger.exception(
+                    "Installation cleanup deferred: %s",
+                    identifier,
+                )
+            else:
+                removed += 1
+
+    return removed

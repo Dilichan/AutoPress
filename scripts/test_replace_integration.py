@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from src.updates.install_cleanup import cleanup_installation
 from src.updates.install_confirm import confirm_installation
 from src.updates.install_files import backup_name, staged_name
 from src.updates.install_recovery import recover_installation
@@ -130,9 +131,6 @@ def run_test(*, confirm: bool, abort: bool = False) -> None:
 
                 assert path.read_bytes() == original
 
-                with open_install_directory(path, allow_write_sharing=True) as parent:
-                    remove_file(parent, staged_name(identifier))
-
             else:
                 transaction = replace_prepared_files(identifier)
 
@@ -171,11 +169,16 @@ def run_test(*, confirm: bool, abort: bool = False) -> None:
 
                     print("PASS: Repeated recovery is safe")
 
+        cleanup_installation(identifier)
+        cleanup_installation(identifier)
+        assert not (directory / staged_name(identifier)).exists()
+        print("PASS: Repeated transaction cleanup is safe")
+
         with open_update_storage(updater_write_sharing=True) as (_, handles):
+            assert not (_ / "backup" / backup_name(identifier)).exists()
             loaded = load_transaction(handles["updater"], identifier)
             assert loaded == transaction
 
-            remove_file(handles["backup"], backup_name(identifier))
             remove_file(handles["updater"], journal_name(identifier))
 
         with open_install_directory(path) as parent:
