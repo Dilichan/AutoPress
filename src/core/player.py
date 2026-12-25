@@ -2,13 +2,15 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from threading import Event, Lock
-from time import perf_counter, sleep
+from time import perf_counter_ns, sleep
 
 from src.backends.base import InputBackend
 from src.core.events import Macro
+from src.core.playback_cancellation import PlaybackCancellation
 from src.core.playback_diagnostics import compare_macros
 from src.core.playback_mode import PlaybackMode
 from src.core.playback_parameters import PlaybackParameters
+from src.core.playback_scheduler import PlaybackScheduler
 from src.core.variation_scenario import (
     build_variation_scenario,
     generate_variation_seed,
@@ -30,10 +32,14 @@ class MacroPlayer:
         backend: InputBackend,
         *,
         seed_source: Callable[[], int] | None = None,
+        high_resolution: bool = True,
     ) -> None:
         self.backend = backend
         self._seed_source = seed_source
-        self._stop = Event()
+        self._high_resolution = high_resolution
+        self.scheduler_initial: str | None = None
+        self.scheduler_final: str | None = None
+        self._stop: Event = PlaybackCancellation()
         self._lock = Lock()
         self._state_lock = Lock()
         self._progress = PlaybackProgress()
@@ -94,13 +100,24 @@ class MacroPlayer:
             if not self._lock.acquire(blocking=False):
                 raise RuntimeError("Playback is already running")
 
-            self._stop = cancel if cancel is not None else Event()
+            self._stop = cancel if cancel is not None else PlaybackCancellation()
             self._cycle_macro = None
             self._progress = PlaybackProgress(total_events=total)
+
+        self.scheduler_initial = None
+        self.scheduler_final = None
+        scheduler: PlaybackScheduler | None = None
 
         try:
             if not macro.events:
                 return
+
+            scheduler = PlaybackScheduler(
+                self._stop,
+                high_resolution=self._high_resolution,
+            )
+            self.scheduler_initial = scheduler.backend
+            logger.info("Playback scheduler=%s", scheduler.backend)
 
             cycle = 0
 
@@ -147,15 +164,12 @@ class MacroPlayer:
                     diagnostics.duration_delta_ms,
                 )
 
-                started = perf_counter()
+                started = perf_counter_ns()
 
                 for index, event in enumerate(cycle_macro.events):
-                    delay = max(
-                        0.0,
-                        started + event.time - perf_counter(),
-                    )
+                    deadline = started + round(event.time * 1e9)
 
-                    if self._stop.wait(delay):
+                    if scheduler.wait_until(deadline):
                         return
 
                     self.backend.send(event)
@@ -163,12 +177,9 @@ class MacroPlayer:
                     with self._state_lock:
                         self._progress = PlaybackProgress(cycle, index, total)
 
-                remaining = max(
-                    0.0,
-                    started + cycle_macro.duration - perf_counter(),
-                )
+                deadline = started + round(cycle_macro.duration * 1e9)
 
-                if self._stop.wait(remaining):
+                if scheduler.wait_until(deadline):
                     return
 
                 if not repeat:
@@ -180,5 +191,10 @@ class MacroPlayer:
             try:
                 self._release_inputs()
             finally:
-                with self._state_lock:
-                    self._lock.release()
+                try:
+                    if scheduler is not None:
+                        self.scheduler_final = scheduler.backend
+                        scheduler.close()
+                finally:
+                    with self._state_lock:
+                        self._lock.release()

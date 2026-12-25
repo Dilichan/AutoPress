@@ -1,5 +1,5 @@
 from pathlib import Path
-from threading import Event, Thread
+from threading import Thread
 
 from src.backends.hook_worker import HookWorker
 from src.backends.keyboard_state import wait_for_modifier_release
@@ -10,6 +10,7 @@ from src.core.event_filter import (
     remove_unmatched_releases,
 )
 from src.core.events import Macro
+from src.core.playback_cancellation import PlaybackCancellation
 from src.core.playback_mode import PlaybackMode
 from src.core.playback_parameters import PlaybackParameters
 from src.core.player import MacroPlayer
@@ -32,7 +33,7 @@ class ApplicationController:
         self.playback_mode = PlaybackMode.EXACT
 
         self._worker: Thread | None = None
-        self._cancel = Event()
+        self._cancel = PlaybackCancellation()
 
     @property
     def state(self) -> AppState:
@@ -115,7 +116,7 @@ class ApplicationController:
             raise RuntimeError("Macro is empty")
 
         self.last_error = None
-        self._cancel = Event()
+        self._cancel = PlaybackCancellation()
         self.player.reset_progress()
         self.playback_macro = macro
         self.playback_mode = mode
