@@ -1,4 +1,5 @@
 import platform
+import signal
 import sys
 from time import monotonic, sleep
 
@@ -381,6 +382,12 @@ def main() -> int:
 
     app.aboutToQuit.connect(shutdown)
 
+    def handle_interrupt(signum, frame) -> None:
+        controller.request_playback_cancel()
+        app.quit()
+
+    previous_sigint = signal.signal(signal.SIGINT, handle_interrupt)
+
     logger.info("%s %s started", APP_NAME, APP_VERSION)
     logger.info("OS: %s", platform.platform())
     logger.info("Python: %s", platform.python_version())
@@ -394,6 +401,7 @@ def main() -> int:
         try:
             shutdown()
         finally:
+            signal.signal(signal.SIGINT, previous_sigint)
             instance.release()
 
 
