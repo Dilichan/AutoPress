@@ -1,6 +1,7 @@
 import logging
 from pathlib import Path
 
+from src.core.runtime import application_root, configure_logging
 from src.updates.helper_ready import wait_for_approval
 from src.updates.helper_validation import validate_helper
 from src.updates.parent_identity import validate_parent_process
@@ -17,6 +18,9 @@ def dispatch_update_helper(arguments: list[str]) -> int | None:
         return None
 
     try:
+        configure_logging(application_root())
+        logger.info("Independent update helper started")
+
         if len(arguments) != 3 or arguments[0] != "--update-helper":
             raise UpdateSecurityError("Invalid update helper arguments")
 
