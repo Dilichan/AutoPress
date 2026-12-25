@@ -55,6 +55,7 @@ class UpdateDialog(QDialog):
         size = release.executable.size / (1024 * 1024)
 
         self.status = QLabel(f"Размер обновления: {size:.1f} МБ")
+        self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
 
@@ -106,7 +107,7 @@ class UpdateDialog(QDialog):
         self.progress.setValue(100)
         self.status.setText("Подпись и целостность файла подтверждены.")
         self.update_button.setText("Установить")
-        self.update_button.setEnabled(False)
+        self.update_button.setEnabled(True)
         self.later_button.setText("Закрыть")
 
     def set_error(self, message: str) -> None:
@@ -116,3 +117,16 @@ class UpdateDialog(QDialog):
         self.update_button.setText("Повторить")
         self.update_button.setEnabled(True)
         self.later_button.setText("Закрыть")
+
+    def set_installing(self) -> None:
+        self.heading.setText("Подготовка установки")
+        self.status.setText("Подготовка резервной копии и запуск помощника...")
+        self.progress.setRange(0, 0)
+        self.progress.show()
+        self.update_button.setEnabled(False)
+        self.later_button.setEnabled(False)
+
+    def set_install_error(self, message: str) -> None:
+        self.set_error(message)
+        self.update_button.setEnabled(False)
+        self.later_button.setEnabled(True)

@@ -52,7 +52,7 @@ def test_ready_state(dialog):
 
     assert dialog.progress.value() == 100
     assert dialog.update_button.text() == "Установить"
-    assert not dialog.update_button.isEnabled()
+    assert dialog.update_button.isEnabled()
 
 
 def test_error_state(dialog):

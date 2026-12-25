@@ -26,7 +26,8 @@ def controller(qtbot, tmp_path: Path):
 
     yield instance
 
-    instance.close()
+    with patch("src.ui.update_controller.discard_update"):
+        instance.close()
 
 
 def test_initial_state(controller):
@@ -75,7 +76,7 @@ def test_cancel_dialog(controller, release):
 def test_successful_download(controller, release, tmp_path):
     controller.offer(release)
 
-    target = tmp_path / "AutoPress.exe"
+    target = tmp_path / ("update-" + "a" * 32 + ".part")
 
     with patch.object(
         controller.manager,
@@ -86,7 +87,7 @@ def test_successful_download(controller, release, tmp_path):
 
     assert controller.downloaded_path == target
     assert controller.dialog.progress.value() == 100
-    assert not controller.dialog.update_button.isEnabled()
+    assert controller.dialog.update_button.isEnabled()
 
 
 def test_download_failure(controller, release):
@@ -122,3 +123,59 @@ def test_closed_controller(controller, release):
     assert not controller.offer(release)
     assert not controller.timer.isActive()
     assert not controller.active
+
+
+def test_successful_installation(controller, release, tmp_path):
+    controller.allow_download = True
+    controller.offer(release)
+
+    target = tmp_path / ("update-" + "a" * 32 + ".part")
+    controller.downloaded_path = target
+    controller.dialog.set_ready()
+
+    with (
+        patch("src.ui.update_controller.request_installation") as install,
+        patch("src.ui.update_controller.QCoreApplication.quit") as quit_app,
+    ):
+        controller.dialog.update_button.click()
+
+    install.assert_called_once_with(target, release.version)
+    quit_app.assert_called_once()
+    assert controller.downloaded_path is None
+
+
+def test_installation_failure(controller, release, tmp_path):
+    controller.allow_download = True
+    controller.offer(release)
+
+    target = tmp_path / ("update-" + "b" * 32 + ".part")
+    controller.downloaded_path = target
+    controller.dialog.set_ready()
+
+    with (
+        patch(
+            "src.ui.update_controller.request_installation",
+            side_effect=RuntimeError("Installation failed"),
+        ),
+        patch("src.ui.update_controller.QCoreApplication.quit") as quit_app,
+    ):
+        controller.dialog.update_button.click()
+
+    quit_app.assert_not_called()
+    assert controller.downloaded_path is None
+    assert controller.dialog.heading.text() == "Ошибка обновления"
+    assert not controller.dialog.update_button.isEnabled()
+    assert controller.dialog.later_button.isEnabled()
+
+
+def test_installation_disabled(controller, release, tmp_path):
+    controller.offer(release)
+
+    target = tmp_path / ("update-" + "c" * 32 + ".part")
+    controller.downloaded_path = target
+
+    with patch("src.ui.update_controller.request_installation") as install:
+        controller.start_installation()
+
+    install.assert_not_called()
+    assert controller.downloaded_path == target

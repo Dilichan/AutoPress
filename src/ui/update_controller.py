@@ -1,10 +1,11 @@
 import logging
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QTimer
+from PySide6.QtCore import QCoreApplication, QObject, QTimer
 
 from src.ui.update_dialog import UpdateDialog
 from src.updates.download_manager import DownloadManager
+from src.updates.install_request import request_installation
 from src.updates.lifecycle import discard_update
 from src.updates.models import ReleaseInfo
 
@@ -55,7 +56,7 @@ class UpdateController(QObject):
 
         self.dialog = dialog
 
-        dialog.update_button.clicked.connect(self.start_download)
+        dialog.update_button.clicked.connect(self.handle_update_action)
         dialog.finished.connect(self.finish_dialog)
 
         dialog.show()
@@ -167,3 +168,32 @@ class UpdateController(QObject):
         self.cancel()
         self.manager.close()
         self.discard_downloaded()
+
+    def handle_update_action(self) -> None:
+        if self.downloaded_path is not None:
+            self.start_installation()
+        else:
+            self.start_download()
+
+    def start_installation(self) -> None:
+        dialog = self.dialog
+
+        if dialog is None or self._closed or self.manager.busy:
+            return
+
+        if not self.allow_download or self.downloaded_path is None:
+            return
+
+        dialog.set_installing()
+        dialog.repaint()
+
+        try:
+            package = self.transfer_downloaded()
+            request_installation(package, dialog.release.version)
+        except Exception:
+            logger.exception("Unable to initiate update installation")
+            dialog.set_install_error("Не удалось подготовить установку. Подробности в журнале.")
+            return
+
+        logger.info("Update installation authorized")
+        QCoreApplication.quit()
