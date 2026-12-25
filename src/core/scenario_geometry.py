@@ -338,7 +338,12 @@ def place_label_avoiding_trajectory(
     half_width = width / 2
     half_height = height / 2
 
-    def consider(x: int, y: int) -> None:
+    def consider(
+        x: int,
+        y: int,
+        *,
+        occupancy_checked: bool = False,
+    ) -> None:
         nonlocal best, best_distance
 
         rect = Rect(
@@ -361,7 +366,9 @@ def place_label_avoiding_trajectory(
         if distance >= best_distance:
             return
 
-        if intersects_occupied(rect, occupied, gap):
+        if not occupancy_checked and intersects_occupied(
+            rect, occupied, gap
+        ):
             return
 
         if not intersects_trajectory(rect, trajectory):
@@ -372,9 +379,10 @@ def place_label_avoiding_trajectory(
         consider(x, y)
 
     if best is None:
-        for y in range(bounds.y, bounds.bottom - height + 1, height + gap):
-            for x in range(bounds.x, bounds.right - width + 1, width + gap):
-                consider(x, y)
+        for x, y in _free_grid_positions(
+            width, height, bounds, occupied, gap
+        ):
+            consider(x, y, occupancy_checked=True)
 
     return best if best is not None else fallback
 
