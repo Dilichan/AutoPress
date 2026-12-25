@@ -58,7 +58,16 @@ def validate_install_descriptor(descriptor: Any) -> None:
             raise UpdateSecurityError(f"Unsafe installation permissions: {identity}")
 
 
-def open_install_target(path):
+def validate_install_handle(handle: int) -> None:
+    descriptor = win32security.GetSecurityInfo(
+        handle,
+        win32security.SE_FILE_OBJECT,
+        win32security.OWNER_SECURITY_INFORMATION | win32security.DACL_SECURITY_INFORMATION,
+    )
+    validate_install_descriptor(descriptor)
+
+
+def open_install_directory(path, *, allow_write_sharing: bool = False):
     from contextlib import ExitStack, contextmanager
     from pathlib import Path
 
@@ -66,7 +75,6 @@ def open_install_target(path):
 
     from src.updates.native_fs import (
         close_native_handle,
-        create_relative_file,
         open_relative_directory,
         validate_component,
     )
@@ -76,16 +84,8 @@ def open_install_target(path):
         validate_directory_handle,
     )
 
-    def validate_handle(handle: int) -> None:
-        descriptor = win32security.GetSecurityInfo(
-            handle,
-            win32security.SE_FILE_OBJECT,
-            win32security.OWNER_SECURITY_INFORMATION | win32security.DACL_SECURITY_INFORMATION,
-        )
-        validate_install_descriptor(descriptor)
-
     @contextmanager
-    def target():
+    def directory():
         require_elevation()
 
         executable = Path(path)
@@ -95,6 +95,7 @@ def open_install_target(path):
             or executable.drive.startswith("\\")
             or ".." in executable.parts
             or executable.name.lower() != "autopress.exe"
+            or len(executable.parts) < 3
         ):
             raise UpdateSecurityError("Invalid installation path")
 
@@ -120,22 +121,48 @@ def open_install_target(path):
             parent = int(volume)
             validate_directory_handle(parent, strict=False)
 
-            for component in executable.parent.parts[1:]:
-                parent = open_relative_directory(parent, component)
+            components = executable.parent.parts[1:]
+
+            for index, component in enumerate(components):
+                parent = open_relative_directory(
+                    parent,
+                    component,
+                    allow_write_sharing=(allow_write_sharing and index == len(components) - 1),
+                )
+
                 stack.callback(close_native_handle, parent)
 
                 validate_directory_handle(parent, strict=False)
-                validate_handle(parent)
+                validate_install_handle(parent)
 
-            handle = create_relative_file(
-                parent,
-                executable.name,
-                existing=True,
-                read_only=True,
-            )
+            yield parent
 
-            stack.callback(close_native_handle, handle)
+    return directory()
 
+
+def open_install_executable(parent: int):
+    from contextlib import contextmanager
+
+    import win32file
+
+    from src.updates.native_fs import (
+        close_native_handle,
+        create_relative_file,
+    )
+    from src.updates.security import require_elevation
+
+    @contextmanager
+    def executable():
+        require_elevation()
+
+        handle = create_relative_file(
+            parent,
+            "AutoPress.exe",
+            existing=True,
+            read_only=True,
+        )
+
+        try:
             information = win32file.GetFileInformationByHandle(handle)
             attributes = information[0]
 
@@ -147,8 +174,23 @@ def open_install_target(path):
             if information[7] != 1:
                 raise UpdateSecurityError("Unexpected executable hard links")
 
-            validate_handle(handle)
+            validate_install_handle(handle)
 
-            yield parent, handle
+            yield handle
+
+        finally:
+            close_native_handle(handle)
+
+    return executable()
+
+
+def open_install_target(path):
+    from contextlib import contextmanager
+
+    @contextmanager
+    def target():
+        with open_install_directory(path) as parent:
+            with open_install_executable(parent) as handle:
+                yield parent, handle
 
     return target()
