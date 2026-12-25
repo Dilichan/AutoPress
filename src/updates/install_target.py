@@ -194,3 +194,27 @@ def open_install_target(path):
                 yield parent, handle
 
     return target()
+
+
+def supports_self_update() -> bool:
+    import logging
+    import sys
+    from pathlib import Path
+
+    from src.updates.security import validate_file_handle
+
+    if not getattr(sys, "frozen", False):
+        return False
+
+    try:
+        with open_install_target(Path(sys.executable)) as (_, handle):
+            validate_file_handle(handle)
+
+        return True
+
+    except Exception:
+        logging.getLogger("autopress.updates").warning(
+            "Automatic installation unavailable",
+            exc_info=True,
+        )
+        return False

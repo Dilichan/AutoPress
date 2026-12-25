@@ -243,7 +243,6 @@ def main() -> int:
             if action == HotkeyAction.TOGGLE_AUTO_UPDATE:
                 if controller.state == AppState.IDLE:
                     settings.auto_check_updates = not settings.auto_check_updates
-                    update_manager.set_enabled(settings.auto_check_updates and update_available)
                     tray.set_auto_update(settings.auto_check_updates)
                     settings_storage.save(settings)
                     logger.info(
