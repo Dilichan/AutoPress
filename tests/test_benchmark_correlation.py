@@ -107,3 +107,33 @@ def test_empty_input() -> None:
 def test_timestamp_count_mismatch() -> None:
     with pytest.raises(ValueError):
         correlate_delays(events(0, 0.001), [0], [])
+
+
+def test_spans_stay_ordered_across_multiple_delays() -> None:
+    result = correlate_delays(
+        events(0, 0.001, 0.002, 0.003, 0.004),
+        [0, 10_000_000, 11_000_000, 20_000_000, 30_000_000],
+        [
+            operation("late", 21_000_000, 22_000_000),
+            operation("early", 0, 8_000_000),
+            operation("nested", 2_000_000, 29_000_000),
+            operation("skipped_interval", 10_000_000, 11_000_000),
+            operation("outer", 0, 30_000_000),
+            operation("empty", 12_000_000, 12_000_000),
+        ],
+    )
+
+    assert result["operation_counts"] == {"early": 1, "outer": 3, "nested": 3, "late": 1}
+    delays = result["delays"]
+    assert isinstance(delays, list)
+    assert [item["event_index"] for item in delays] == [1, 3, 4]
+    assert [[span["operation"] for span in item["overlaps"]] for item in delays] == [
+        ["early", "outer", "nested"],
+        ["outer", "nested"],
+        ["outer", "nested", "late"],
+    ]
+
+
+def test_timestamps_must_be_monotonic() -> None:
+    with pytest.raises(ValueError, match="not monotonic"):
+        correlate_delays(events(0, 0.001, 0.002), [0, 10_000_000, 5_000_000], [])

@@ -24,10 +24,14 @@ def correlate_delays(
     delays: list[dict[str, object]] = []
     counts: dict[str, int] = {}
     matched = 0
+    active: list[tuple[int, int, str]] = []
+    next_span = 0
 
     for i in range(1, len(events)):
         start = timestamps_ns[i - 1]
         end = timestamps_ns[i]
+        if end < start:
+            raise ValueError("Timestamps are not monotonic")
 
         expected = (events[i].time - events[i - 1].time) * 1000
         actual = (end - start) / 1e6
@@ -39,10 +43,15 @@ def correlate_delays(
         overlaps: list[dict[str, object]] = []
         names: set[str] = set()
 
-        for op_start, op_end, name in spans:
-            if op_start >= end:
-                break
+        # Each interval starts after the previous one, so expired spans stay retired.
+        active = [span for span in active if span[1] > start]
+        while next_span < len(spans) and spans[next_span][0] < end:
+            span = spans[next_span]
+            next_span += 1
+            if span[1] > start and span[1] > span[0]:
+                active.append(span)
 
+        for op_start, op_end, name in active:
             overlap = min(end, op_end) - max(start, op_start)
 
             if overlap <= 0:
