@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Iterator
 from math import hypot
 
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QTimer
@@ -108,10 +109,7 @@ class ScenarioOverlay(QWidget):
         if dispatcher is None or channel is None or scenario is None:
             return
 
-        points = tuple(
-            (local.x(), local.y())
-            for local in map(self.local_point, scenario.trajectory)
-        )
+        points = tuple(self._iter_local_trajectory())
 
         request = RenderRequest(
             request_id=channel,
@@ -456,13 +454,30 @@ class ScenarioOverlay(QWidget):
                 label,
             )
 
-    def _prepare_local_trajectory(self) -> list[tuple[int, int]]:
-        if self._scenario is None:
-            return []
+    def _iter_local_trajectory(
+        self,
+    ) -> Iterator[tuple[float, float]]:
+        scenario = self._scenario
 
+        if scenario is None:
+            return
+
+        monitor = self._monitor
+
+        if monitor is not None:
+            yield from map(monitor.to_local, scenario.trajectory)
+            return
+
+        origin_x = self.x()
+        origin_y = self.y()
+
+        for x, y in scenario.trajectory:
+            yield float(x - origin_x), float(y - origin_y)
+
+    def _prepare_local_trajectory(self) -> list[tuple[int, int]]:
         return [
-            (round(local.x()), round(local.y()))
-            for local in map(self.local_point, self._scenario.trajectory)
+            (round(x), round(y))
+            for x, y in self._iter_local_trajectory()
         ]
 
     def _build_trajectory_index(
