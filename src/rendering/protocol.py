@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from math import isfinite
 from struct import Struct
+from typing import ClassVar
 from zlib import crc32
 
 PROTOCOL_VERSION = 1
@@ -18,6 +19,7 @@ class RenderRequest:
     height: int
     pixel_ratio: float
     points: tuple[tuple[float, float], ...]
+    _point_limit: ClassVar[int | None] = MAX_POINTS
 
     def __post_init__(self) -> None:
         if not 0 <= self.request_id <= 0xFFFFFFFFFFFFFFFF:
@@ -44,7 +46,7 @@ class RenderRequest:
         if self.physical_width * self.physical_height > MAX_PIXELS:
             raise ValueError("Framebuffer too large")
 
-        if len(self.points) > MAX_POINTS:
+        if self._point_limit is not None and len(self.points) > self._point_limit:
             raise ValueError("Too many points")
 
         for x, y in self.points:
@@ -63,6 +65,11 @@ class RenderRequest:
         return round(self.height * self.pixel_ratio)
 
 
+@dataclass(frozen=True, slots=True)
+class LocalRenderRequest(RenderRequest):
+    _point_limit: ClassVar[int | None] = None
+
+
 REQUEST_MAGIC = b"APRQ"
 REQUEST_HEADER = Struct("<4sHQIIdI")
 POINT_STRUCT = Struct("<dd")
@@ -74,6 +81,9 @@ MAX_REQUEST_BYTES = (
 
 def encode_request(request: RenderRequest) -> bytes:
     count = len(request.points)
+    if count > MAX_POINTS:
+        raise ValueError("Too many points")
+
 
     data = bytearray(
         REQUEST_HEADER.size + count * POINT_STRUCT.size

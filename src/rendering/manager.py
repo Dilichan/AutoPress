@@ -5,7 +5,7 @@ from threading import Lock
 
 from src.rendering.client import GpuClient
 from src.rendering.cpu_renderer import CpuRenderer
-from src.rendering.protocol import RenderRequest, RenderResponse
+from src.rendering.protocol import MAX_POINTS, RenderRequest, RenderResponse
 
 AUTO_GPU_THRESHOLD = 1000
 
@@ -81,14 +81,15 @@ class RenderManager:
             with self._lock:
                 self._ensure_open()
                 prefer_gpu = self._prefer_gpu(request)
-                use_gpu = prefer_gpu and self.gpu_available
                 reason = None
 
-                if prefer_gpu and not use_gpu:
-                    reason = (
-                        self._gpu_failure
-                        or "GPU client unavailable"
-                    )
+                if prefer_gpu:
+                    if len(request.points) > MAX_POINTS:
+                        reason = "Trajectory exceeds GPU point limit"
+                    elif not self.gpu_available:
+                        reason = self._gpu_failure or "GPU client unavailable"
+
+                use_gpu = prefer_gpu and reason is None
 
             if use_gpu:
                 try:

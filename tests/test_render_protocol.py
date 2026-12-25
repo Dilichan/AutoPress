@@ -2,7 +2,7 @@ from dataclasses import replace
 
 import pytest
 
-from src.rendering.protocol import RenderRequest
+from src.rendering.protocol import MAX_POINTS, LocalRenderRequest, RenderRequest, encode_request
 
 
 def request() -> RenderRequest:
@@ -66,3 +66,10 @@ def test_invalid_coordinates(value: float) -> None:
 def test_point_limit() -> None:
     with pytest.raises(ValueError):
         replace(request(), points=((0.0, 0.0),) * 1_000_001)
+
+
+def test_local_request_cannot_exceed_wire_limit() -> None:
+    local_request = LocalRenderRequest(1, 32, 32, 1.0, ((0.0, 0.0),) * (MAX_POINTS + 1))
+
+    with pytest.raises(ValueError, match="Too many points"):
+        encode_request(local_request)

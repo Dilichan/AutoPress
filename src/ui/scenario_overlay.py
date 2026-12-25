@@ -29,7 +29,7 @@ from src.core.scenario_geometry import (
 from src.core.scenario_layout import ActionGroup, group_actions
 from src.core.scenario_runs import ActionRun, compress_actions
 from src.rendering.multi_dispatcher import MultiRenderDispatcher
-from src.rendering.protocol import RenderRequest
+from src.rendering.protocol import MAX_POINTS, LocalRenderRequest, RenderRequest
 
 logger = logging.getLogger("autopress")
 
@@ -111,7 +111,8 @@ class ScenarioOverlay(QWidget):
 
         points = tuple(self._iter_local_trajectory())
 
-        request = RenderRequest(
+        request_type = LocalRenderRequest if len(points) > MAX_POINTS else RenderRequest
+        request = request_type(
             request_id=channel,
             width=max(1, self.width()),
             height=max(1, self.height()),

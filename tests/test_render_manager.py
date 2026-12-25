@@ -8,7 +8,7 @@ from src.rendering.manager import (
     RenderManager,
     RenderMode,
 )
-from src.rendering.protocol import RenderRequest, RenderResponse
+from src.rendering.protocol import MAX_POINTS, LocalRenderRequest, RenderRequest, RenderResponse
 
 
 def response(request: RenderRequest) -> RenderResponse:
@@ -116,6 +116,27 @@ def test_backend_selection(
         assert result.fallback_reason is None
         assert gpu.calls == int(expected == RenderBackend.GPU)
         assert cpu.calls == int(expected == RenderBackend.CPU)
+    finally:
+        manager.close()
+
+
+@pytest.mark.parametrize("mode", [RenderMode.AUTO, RenderMode.GPU])
+def test_oversized_local_trajectory_does_not_disable_gpu(
+    renderers: tuple[FakeGpu, FakeCpu], mode: RenderMode,
+) -> None:
+    gpu, cpu = renderers
+    manager = RenderManager(mode, gpu, cpu)
+    oversized = LocalRenderRequest(1, 32, 32, 1.0, ((0.0, 0.0),) * (MAX_POINTS + 1))
+
+    try:
+        result = manager.render(oversized)
+        assert result.backend is RenderBackend.CPU
+        assert result.fallback_reason == "Trajectory exceeds GPU point limit"
+        assert cpu.calls == 1 and gpu.calls == 0
+
+        result = manager.render(request(AUTO_GPU_THRESHOLD))
+        assert result.backend is RenderBackend.GPU
+        assert result.fallback_reason is None
     finally:
         manager.close()
 
