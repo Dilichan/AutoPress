@@ -1,0 +1,258 @@
+import ctypes
+from ctypes import wintypes
+
+OBJ_CASE_INSENSITIVE = 0x00000040
+OBJ_DONT_REPARSE = 0x00001000
+
+FILE_OPEN = 0x00000001
+FILE_CREATE = 0x00000002
+FILE_OPEN_IF = 0x00000003
+
+FILE_DIRECTORY_FILE = 0x00000001
+FILE_SYNCHRONOUS_IO_NONALERT = 0x00000020
+FILE_NON_DIRECTORY_FILE = 0x00000040
+FILE_OPEN_REPARSE_POINT = 0x00200000
+
+SYNCHRONIZE = 0x00100000
+
+
+class UnicodeString(ctypes.Structure):
+    _fields_ = [
+        ("Length", wintypes.USHORT),
+        ("MaximumLength", wintypes.USHORT),
+        ("Buffer", wintypes.LPWSTR),
+    ]
+
+
+class ObjectAttributes(ctypes.Structure):
+    _fields_ = [
+        ("Length", wintypes.ULONG),
+        ("RootDirectory", wintypes.HANDLE),
+        ("ObjectName", ctypes.POINTER(UnicodeString)),
+        ("Attributes", wintypes.ULONG),
+        ("SecurityDescriptor", ctypes.c_void_p),
+        ("SecurityQualityOfService", ctypes.c_void_p),
+    ]
+
+
+class IoStatusValue(ctypes.Union):
+    _fields_ = [
+        ("Status", wintypes.LONG),
+        ("Pointer", ctypes.c_void_p),
+    ]
+
+
+class IoStatusBlock(ctypes.Structure):
+    _fields_ = [
+        ("Value", IoStatusValue),
+        ("Information", ctypes.c_size_t),
+    ]
+
+
+ntdll = ctypes.WinDLL("ntdll")
+
+NtCreateFile = ntdll.NtCreateFile
+NtCreateFile.argtypes = [
+    ctypes.POINTER(wintypes.HANDLE),
+    wintypes.ULONG,
+    ctypes.POINTER(ObjectAttributes),
+    ctypes.POINTER(IoStatusBlock),
+    ctypes.c_void_p,
+    wintypes.ULONG,
+    wintypes.ULONG,
+    wintypes.ULONG,
+    wintypes.ULONG,
+    ctypes.c_void_p,
+    wintypes.ULONG,
+]
+NtCreateFile.restype = wintypes.LONG
+
+NtClose = ntdll.NtClose
+NtClose.argtypes = [wintypes.HANDLE]
+NtClose.restype = wintypes.LONG
+
+RtlNtStatusToDosError = ntdll.RtlNtStatusToDosError
+RtlNtStatusToDosError.argtypes = [wintypes.LONG]
+RtlNtStatusToDosError.restype = wintypes.ULONG
+
+
+def check_ntstatus(status: int) -> None:
+    status = ctypes.c_int32(status).value
+
+    if status < 0:
+        error = RtlNtStatusToDosError(status)
+        raise ctypes.WinError(error)
+
+
+def validate_component(name: str) -> str:
+    if not name or name in (".", ".."):
+        raise ValueError("Invalid path component")
+
+    if any(char in '<>:"/\\|?*' or ord(char) < 32 for char in name):
+        raise ValueError("Invalid character in path component")
+
+    if name.endswith((" ", ".")):
+        raise ValueError("Invalid trailing character")
+
+    reserved = {
+        "CON",
+        "PRN",
+        "AUX",
+        "NUL",
+        "CONIN$",
+        "CONOUT$",
+        *(f"COM{i}" for i in "123456789¹²³"),
+        *(f"LPT{i}" for i in "123456789¹²³"),
+    }
+
+    if name.split(".", 1)[0].rstrip(" ").upper() in reserved:
+        raise ValueError("Reserved Windows filename")
+
+    if len(name.encode("utf-16-le")) > 510:
+        raise ValueError("Path component is too long")
+
+    return name
+
+
+def open_relative_directory(parent_handle: int, name: str) -> int:
+    validate_component(name)
+
+    if not parent_handle:
+        raise ValueError("Invalid parent handle")
+
+    encoded = name.encode("utf-16-le")
+    buffer = ctypes.create_unicode_buffer(name)
+
+    unicode_name = UnicodeString(
+        len(encoded),
+        ctypes.sizeof(buffer),
+        ctypes.cast(buffer, wintypes.LPWSTR),
+    )
+
+    attributes = ObjectAttributes(
+        ctypes.sizeof(ObjectAttributes),
+        parent_handle,
+        ctypes.pointer(unicode_name),
+        OBJ_CASE_INSENSITIVE | OBJ_DONT_REPARSE,
+        None,
+        None,
+    )
+
+    handle = wintypes.HANDLE()
+    io_status = IoStatusBlock()
+
+    status = NtCreateFile(
+        ctypes.byref(handle),
+        0x00120089,
+        ctypes.byref(attributes),
+        ctypes.byref(io_status),
+        None,
+        0,
+        0x00000001,
+        FILE_OPEN,
+        FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT,
+        None,
+        0,
+    )
+
+    check_ntstatus(status)
+
+    if handle.value is None:
+        raise RuntimeError("NtCreateFile returned an invalid handle")
+
+    return handle.value
+
+
+def close_native_handle(handle: int) -> None:
+    check_ntstatus(NtClose(handle))
+
+
+advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+ConvertSecurityDescriptor = advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW
+ConvertSecurityDescriptor.argtypes = [
+    wintypes.LPCWSTR,
+    wintypes.DWORD,
+    ctypes.POINTER(ctypes.c_void_p),
+    ctypes.POINTER(wintypes.ULONG),
+]
+ConvertSecurityDescriptor.restype = wintypes.BOOL
+
+IsValidSecurityDescriptor = advapi32.IsValidSecurityDescriptor
+IsValidSecurityDescriptor.argtypes = [ctypes.c_void_p]
+IsValidSecurityDescriptor.restype = wintypes.BOOL
+
+LocalFree = kernel32.LocalFree
+LocalFree.argtypes = [ctypes.c_void_p]
+LocalFree.restype = ctypes.c_void_p
+
+
+def create_relative_directory(
+    parent_handle: int,
+    name: str,
+    sddl: str,
+) -> int:
+    validate_component(name)
+
+    if not parent_handle:
+        raise ValueError("Invalid parent handle")
+
+    descriptor = ctypes.c_void_p()
+
+    if not ConvertSecurityDescriptor(
+        sddl,
+        1,
+        ctypes.byref(descriptor),
+        None,
+    ):
+        raise ctypes.WinError(ctypes.get_last_error())
+
+    try:
+        if not IsValidSecurityDescriptor(descriptor):
+            raise ValueError("Invalid security descriptor")
+
+        encoded = name.encode("utf-16-le")
+        buffer = ctypes.create_unicode_buffer(name)
+
+        unicode_name = UnicodeString(
+            len(encoded),
+            ctypes.sizeof(buffer),
+            ctypes.cast(buffer, wintypes.LPWSTR),
+        )
+
+        attributes = ObjectAttributes(
+            ctypes.sizeof(ObjectAttributes),
+            parent_handle,
+            ctypes.pointer(unicode_name),
+            OBJ_CASE_INSENSITIVE | OBJ_DONT_REPARSE,
+            descriptor.value,
+            None,
+        )
+
+        handle = wintypes.HANDLE()
+        io_status = IoStatusBlock()
+
+        status = NtCreateFile(
+            ctypes.byref(handle),
+            0x00120089,
+            ctypes.byref(attributes),
+            ctypes.byref(io_status),
+            None,
+            0,
+            0x00000001,
+            FILE_CREATE,
+            FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT,
+            None,
+            0,
+        )
+
+        check_ntstatus(status)
+
+        if not handle.value:
+            raise RuntimeError("Invalid directory handle")
+
+        return handle.value
+
+    finally:
+        LocalFree(descriptor)
