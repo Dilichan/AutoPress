@@ -18,7 +18,7 @@ if ($LASTEXITCODE -ne 0) { throw "Build dependencies check failed" }
 & $python -m ruff check src tests scripts
 if ($LASTEXITCODE -ne 0) { throw "Ruff check failed" }
 
-& $python -m mypy src tests
+& $python -m mypy src tests scripts
 if ($LASTEXITCODE -ne 0) { throw "Mypy check failed" }
 
 & $python -m pytest -q
