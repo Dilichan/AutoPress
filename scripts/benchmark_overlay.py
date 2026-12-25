@@ -89,17 +89,19 @@ class MeasuredScenarioOverlay(ScenarioOverlay):
         finally:
             self._record_operation("rebuild_groups", started)
 
-    def _submit_trajectory(self, ratio: float) -> None:
+    def _submit_trajectory(self, ratio: float) -> tuple[tuple[float, float], ...] | None:
         started = perf_counter_ns()
         try:
-            super()._submit_trajectory(ratio)
+            return super()._submit_trajectory(ratio)
         finally:
             self._record_operation("submit_trajectory", started)
 
-    def _prepare_local_trajectory(self) -> list[tuple[int, int]]:
+    def _prepare_local_trajectory(
+        self, points: tuple[tuple[float, float], ...] | None = None
+    ) -> list[tuple[int, int]]:
         started = perf_counter_ns()
         try:
-            return super()._prepare_local_trajectory()
+            return super()._prepare_local_trajectory(points)
         finally:
             self._record_operation("prepare_local_trajectory", started)
 
@@ -152,10 +154,12 @@ class MeasuredScenarioOverlay(ScenarioOverlay):
         finally:
             self._record_operation("paint_group", started)
 
-    def _draw_groups(self, painter: QPainter) -> None:
+    def _draw_groups(
+        self, painter: QPainter, points: tuple[tuple[float, float], ...] | None = None
+    ) -> None:
         started = perf_counter_ns()
         try:
-            super()._draw_groups(painter)
+            super()._draw_groups(painter, points)
         finally:
             self._record_operation("draw_groups", started)
 

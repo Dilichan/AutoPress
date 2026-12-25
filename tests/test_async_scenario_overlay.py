@@ -5,6 +5,7 @@ from pytestqt.qtbot import QtBot
 
 from src.core.monitor_geometry import MonitorGeometry
 from src.core.scenario import Scenario
+from src.core.scenario_geometry import TrajectoryIndex
 from src.rendering.manager import RenderManager, RenderMode
 from src.rendering.multi_dispatcher import MultiRenderDispatcher
 from src.ui.scenario_overlay import ScenarioOverlay
@@ -278,3 +279,61 @@ def test_empty_trajectory(
     for x in range(0, image.width(), 50):
         for y in range(0, image.height(), 50):
             assert image.pixelColor(x, y).alpha() == 0
+
+
+@pytest.mark.parametrize("submission_fails", [False, True])
+def test_cache_build_uses_current_trajectory_coordinates(
+    qtbot: QtBot,
+    dispatcher: MultiRenderDispatcher,
+    monkeypatch: pytest.MonkeyPatch,
+    submission_fails: bool,
+) -> None:
+    class ObservedOverlay(ScenarioOverlay):
+        conversions = 0
+        indexed: list[tuple[int, int]]
+
+        def _iter_local_trajectory(self) -> Iterator[tuple[float, float]]:
+            self.conversions += 1
+            yield from super()._iter_local_trajectory()
+
+        def _build_trajectory_index(
+            self, trajectory: list[tuple[int, int]]
+        ) -> TrajectoryIndex:
+            self.indexed = trajectory
+            return super()._build_trajectory_index(trajectory)
+
+    overlay = ObservedOverlay()
+    qtbot.addWidget(overlay)
+    overlay.resize(800, 600)
+    overlay.attach_dispatcher(dispatcher)
+
+    if submission_fails:
+        def reject_submission(*args: object) -> int:
+            raise RuntimeError("Worker unavailable")
+
+        monkeypatch.setattr(dispatcher, "submit", reject_submission)
+
+    def check_cache(points: list[tuple[int, int]]) -> None:
+        before = overlay.conversions
+        expected = [overlay.local_point(point) for point in points]
+
+        overlay._ensure_cache()
+
+        assert overlay.indexed == [(round(p.x()), round(p.y())) for p in expected]
+        assert overlay.conversions == before + (2 if submission_fails else 1)
+
+    points = [(-303, -103), (-4, -2), (2, 4), (103, 103)]
+    scenario = Scenario(duration=1, trajectory=points.copy())
+    overlay.set_scenario(scenario)
+    check_cache(points)
+
+    overlay.move(-301, -101)
+    check_cache(points)
+
+    for index, scale in enumerate((2.0, 1.25)):
+        overlay.set_monitor(MonitorGeometry(str(index), -300, -100, 800, 600, scale))
+        check_cache(points)
+
+    overlay.set_scenario(Scenario(duration=0))
+    check_cache([])
+    assert scenario.trajectory == points

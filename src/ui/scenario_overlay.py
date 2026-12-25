@@ -101,13 +101,13 @@ class ScenarioOverlay(QWidget):
         self._render_generation = None
         self.invalidate_cache()
 
-    def _submit_trajectory(self, ratio: float) -> None:
+    def _submit_trajectory(self, ratio: float) -> tuple[tuple[float, float], ...] | None:
         dispatcher = self._dispatcher
         channel = self._render_channel
         scenario = self._scenario
 
         if dispatcher is None or channel is None or scenario is None:
-            return
+            return None
 
         points = tuple(self._iter_local_trajectory())
 
@@ -122,6 +122,7 @@ class ScenarioOverlay(QWidget):
         self._render_ratio = ratio
         self._render_generation = dispatcher.submit(channel, request)
         self._render_timer.start()
+        return points
 
     def _poll_trajectory(self) -> None:
         dispatcher = self._dispatcher
@@ -297,10 +298,11 @@ class ScenarioOverlay(QWidget):
         background.fill(Qt.GlobalColor.transparent)
 
         self._trajectory_background = None
+        points: tuple[tuple[float, float], ...] | None = None
 
         if self._dispatcher is not None:
             try:
-                self._submit_trajectory(ratio)
+                points = self._submit_trajectory(ratio)
             except Exception:
                 logger.exception("Failed to submit trajectory")
                 self._render_timer.stop()
@@ -330,7 +332,7 @@ class ScenarioOverlay(QWidget):
             painter.setFont(self._font)
 
             self._draw_markers(painter)
-            self._draw_groups(painter)
+            self._draw_groups(painter, points)
         finally:
             painter.end()
 
@@ -474,10 +476,12 @@ class ScenarioOverlay(QWidget):
         for x, y in scenario.trajectory:
             yield float(x - origin_x), float(y - origin_y)
 
-    def _prepare_local_trajectory(self) -> list[tuple[int, int]]:
+    def _prepare_local_trajectory(
+        self, points: tuple[tuple[float, float], ...] | None = None
+    ) -> list[tuple[int, int]]:
         return [
             (round(x), round(y))
-            for x, y in self._iter_local_trajectory()
+            for x, y in (self._iter_local_trajectory() if points is None else points)
         ]
 
     def _build_trajectory_index(
@@ -558,11 +562,13 @@ class ScenarioOverlay(QWidget):
                 QRect(rect.x, y - 8, rect.width, 32)
             )
 
-    def _draw_groups(self, painter: QPainter) -> None:
+    def _draw_groups(
+        self, painter: QPainter, points: tuple[tuple[float, float], ...] | None = None
+    ) -> None:
         bounds = Rect(0, 0, self.width(), self.height())
         occupied = OccupiedIndex()
 
-        trajectory = self._prepare_local_trajectory()
+        trajectory = self._prepare_local_trajectory(points)
         trajectory_index = self._build_trajectory_index(trajectory)
 
         metrics = painter.fontMetrics()

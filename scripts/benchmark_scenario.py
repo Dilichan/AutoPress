@@ -229,10 +229,12 @@ class ProfiledOverlay(MeasuredScenarioOverlay):
                 (perf_counter() - started) * 1000
             )
 
-    def _draw_groups(self, painter: QPainter) -> None:
+    def _draw_groups(
+        self, painter: QPainter, points: tuple[tuple[float, float], ...] | None = None
+    ) -> None:
         started = perf_counter()
         try:
-            super()._draw_groups(painter)
+            super()._draw_groups(painter, points)
         finally:
             self.timings["groups"].append(
                 (perf_counter() - started) * 1000
