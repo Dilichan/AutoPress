@@ -1,6 +1,6 @@
 [project]
 name = "autopress"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Windows desktop macro recorder"
 requires-python = ">=3.12,<3.13"
 dependencies = [
@@ -35,3 +35,6 @@ pythonpath = ["."]
 python_version = "3.12"
 check_untyped_defs = true
 warn_unused_ignores = true
+
+[tool.setuptools.dynamic]
+version = {attr = "src.version.APP_VERSION"}

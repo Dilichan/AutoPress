@@ -23,10 +23,13 @@ from src.ui.macro_library import MacroLibrary
 from src.ui.overlay import Overlay
 from src.ui.overlay_configurator import OverlayConfigurator
 from src.ui.tray import ApplicationTray
+from src.version import APP_NAME, APP_VERSION
 
 
 def main() -> int:
     app = QApplication(sys.argv)
+    app.setApplicationName(APP_NAME)
+    app.setApplicationVersion(APP_VERSION)
     app.setQuitOnLastWindowClosed(False)
 
     root = application_root()
@@ -307,7 +310,7 @@ def main() -> int:
 
     app.aboutToQuit.connect(shutdown)
 
-    logger.info("AutoPress 0.1.0 started")
+    logger.info("%s %s started", APP_NAME, APP_VERSION)
     logger.info("OS: %s", platform.platform())
     logger.info("Python: %s", platform.python_version())
     logger.info("Architecture: %s", platform.machine())
