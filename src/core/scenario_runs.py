@@ -28,12 +28,13 @@ class ActionRun:
         return not self.actions or self.actions[-1].event_index <= event_index
 
     def display_label(self, event_index: int = -1) -> str:
+        return self.display_label_for_count(self.completed_count(event_index))
+
+    def display_label_for_count(self, completed: int) -> str:
         prefix = f"{self.number:02d}  {self.label}"
 
         if self.count == 1:
             return prefix
-
-        completed = self.completed_count(event_index)
 
         if 0 < completed < self.count:
             return f"{prefix} ×{completed}/{self.count}"

@@ -1,7 +1,7 @@
 import logging
 from math import hypot
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -11,10 +11,12 @@ from PySide6.QtGui import (
     QPaintEvent,
     QPen,
     QPixmap,
+    QRegion,
 )
 from PySide6.QtWidgets import QWidget
 
 from src.core.monitor_geometry import MonitorGeometry
+from src.core.progress_index import ProgressIndex
 from src.core.scenario import Scenario, ScenarioAction
 from src.core.scenario_geometry import (
     OccupiedIndex,
@@ -38,6 +40,10 @@ class ScenarioOverlay(QWidget):
         self._monitor: MonitorGeometry | None = None
         self._groups: list[ActionGroup] = []
         self._completed_index = -1
+        self._row_states: list[int] = []
+        self._row_regions: list[QRect] = []
+        self._paint_region: QRegion | None = None
+        self._progress_index: ProgressIndex | None = None
         self._trajectory_background: QPixmap | None = None
         self._background: QPixmap | None = None
         self._cache_key: tuple[int, int, int, int, float, float] | None = None
@@ -219,12 +225,35 @@ class ScenarioOverlay(QWidget):
         self._background = None
         self._cache_key = None
         self._rows.clear()
+        self._row_states.clear()
+        self._row_regions.clear()
+        self._progress_index = None
         self.update()
 
     def set_progress(self, event_index: int) -> None:
-        if event_index != self._completed_index:
-            self._completed_index = event_index
+        if event_index == self._completed_index:
+            return
+
+        previous = self._completed_index
+        self._completed_index = event_index
+
+        if self._background is None or self._progress_index is None:
             self.update()
+            return
+
+        changed = self._progress_index.changed_rows(previous, event_index)
+
+        for row in changed:
+            action, _, _ = self._rows[row]
+            self._row_states[row] = action.completed_count(event_index)
+
+        if changed:
+            region = QRegion()
+
+            for row in changed:
+                region = region.united(QRegion(self._row_regions[row]))
+
+            self.update(region)
 
     def reset_progress(self) -> None:
         self.set_progress(-1)
@@ -257,6 +286,9 @@ class ScenarioOverlay(QWidget):
             return
 
         self._rows.clear()
+        self._row_states.clear()
+        self._row_regions.clear()
+        self._progress_index = None
 
         background = QPixmap(
             max(1, round(self.width() * ratio)),
@@ -303,6 +335,15 @@ class ScenarioOverlay(QWidget):
         finally:
             painter.end()
 
+        self._row_states = [
+            action.completed_count(self._completed_index)
+            for action, _, _ in self._rows
+        ]
+
+        self._progress_index = ProgressIndex([
+            action for action, _, _ in self._rows
+        ])
+
         self._background = background
         self._cache_key = key
 
@@ -324,7 +365,11 @@ class ScenarioOverlay(QWidget):
             if self._background is not None:
                 painter.drawPixmap(0, 0, self._background)
 
-            self._draw_progress(painter)
+            self._paint_region = event.region()
+            try:
+                self._draw_progress(painter)
+            finally:
+                self._paint_region = None
         finally:
             painter.end()
 
@@ -498,6 +543,9 @@ class ScenarioOverlay(QWidget):
             for index, action in enumerate(runs):
                 y = rect.y + 30 + index * 24
                 self._rows.append((action, rect.x, y))
+                self._row_regions.append(
+                    QRect(rect.x, y - 8, rect.width, 32)
+                )
 
         if hidden:
             painter.setPen(QColor("#fbbf24"))
@@ -507,8 +555,14 @@ class ScenarioOverlay(QWidget):
             )
 
     def _draw_progress(self, painter: QPainter) -> None:
-        for action, x, y in self._rows:
-            completed = action.is_completed(self._completed_index)
+        region = self._paint_region
+
+        for row, (action, x, y) in enumerate(self._rows):
+            if region is not None and not region.intersects(self._row_regions[row]):
+                continue
+
+            count = self._row_states[row]
+            completed = count == action.count
             color = "#22c55e" if completed else "#94a3b8"
 
             painter.setPen(QPen(QColor(color), 1))
@@ -536,5 +590,5 @@ class ScenarioOverlay(QWidget):
 
             painter.drawText(
                 QPointF(x + 36, y + 12),
-                action.display_label(self._completed_index),
+                action.display_label_for_count(count),
             )
