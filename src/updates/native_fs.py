@@ -258,7 +258,15 @@ def create_relative_directory(
         LocalFree(descriptor)
 
 
-def create_relative_file(parent_handle: int, name: str, *, existing: bool = False) -> int:
+def create_relative_file(
+    parent_handle: int,
+    name: str,
+    *,
+    existing: bool = False,
+    read_only: bool = False,
+) -> int:
+    if read_only and not existing:
+        raise ValueError("Read-only mode requires an existing file")
     validate_component(name)
 
     if not parent_handle:
@@ -287,12 +295,12 @@ def create_relative_file(parent_handle: int, name: str, *, existing: bool = Fals
 
     status = NtCreateFile(
         ctypes.byref(handle),
-        0x0013019F,
+        0x00120089 if read_only else 0x0013019F,
         ctypes.byref(attributes),
         ctypes.byref(io_status),
         None,
         0x00000080,
-        0,
+        0x00000001 if read_only else 0,
         FILE_OPEN if existing else FILE_CREATE,
         FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT,
         None,
