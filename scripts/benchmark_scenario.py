@@ -557,6 +557,11 @@ def main() -> None:
         default="render",
     )
     parser.add_argument("--output", type=Path)
+    parser.add_argument(
+        "--scheduler",
+        choices=("event", "highres"),
+        default="highres",
+    )
     args = parser.parse_args()
 
     points, actions, updates, rebuilds = PROFILES[args.profile]
@@ -592,11 +597,15 @@ def main() -> None:
                 result = benchmark_playback(
                     points, actions, rebuilds, pattern,
                     args.entropy_seed, combined,
+                    high_resolution=args.scheduler == "highres",
                 )
             finally:
                 if combined is not None:
                     combined.close()
 
+        result["requested_scheduler"] = (
+            None if args.benchmark == "render" else args.scheduler
+        )
         result["benchmark_type"] = args.benchmark
         result["requested_backend"] = (
             None if args.benchmark == "playback"
@@ -618,7 +627,7 @@ def main() -> None:
 
     path = args.output or directory / (
         f"scenario-{APP_VERSION}-{args.profile}-{args.pattern}-"
-        f"{args.renderer}-{args.benchmark}.json"
+        f"{args.renderer}-{args.benchmark}-{args.scheduler}.json"
     )
     path.parent.mkdir(parents=True, exist_ok=True)
 

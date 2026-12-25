@@ -55,6 +55,11 @@ def main() -> int:
         type=int,
         default=None,
     )
+    parser.add_argument(
+        "--scheduler",
+        choices=("event", "highres"),
+        default="highres",
+    )
     args = parser.parse_args()
 
     entropy_seed = (
@@ -117,6 +122,9 @@ def main() -> int:
         },
         "benchmark_type": args.benchmark,
         "requested_backend": requested_backend,
+        "requested_scheduler": (
+            None if args.benchmark == "render" else args.scheduler
+        ),
         "nominal_duration_seconds": nominal_duration,
         "entropy_seed": str(entropy_seed),
         "entropy_seed_policy": "random" if args.entropy_seed is None else "fixed",
@@ -180,6 +188,8 @@ def main() -> int:
                         pattern,
                         "--renderer",
                         args.renderer,
+                        "--scheduler",
+                        args.scheduler,
                         "--entropy-seed",
                         str(entropy_seed),
                         "--output",
@@ -207,6 +217,8 @@ def main() -> int:
                     raise RuntimeError("Benchmark type mismatch")
                 if metrics["requested_backend"] != requested_backend:
                     raise RuntimeError("Renderer configuration mismatch")
+                if metrics["requested_scheduler"] != report["requested_scheduler"]:
+                    raise RuntimeError("Scheduler configuration mismatch")
                 if metrics["entropy_seed"] != str(entropy_seed):
                     raise RuntimeError("Entropy seed mismatch")
                 metrics["entropy_seed_policy"] = report["entropy_seed_policy"]

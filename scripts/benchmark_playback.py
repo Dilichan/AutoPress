@@ -32,6 +32,7 @@ def benchmark_playback(
     pattern: str,
     entropy_seed: int | None = None,
     combined: CombinedPlayback | None = None,
+    high_resolution: bool = True,
 ) -> dict[str, object]:
     exact = pattern == "keyboard_exact"
     workload = "keyboard_only" if exact else pattern
@@ -66,6 +67,7 @@ def benchmark_playback(
 
         player = MacroPlayer(
             backend,
+            high_resolution=high_resolution,
             seed_source=(
                 None if seed is None
                 else partial(int, seed)
@@ -153,6 +155,11 @@ def benchmark_playback(
 
         cycles.append({
             "cycle": cycle + 1,
+            "scheduler_initial": player.scheduler_initial,
+            "scheduler_final": player.scheduler_final,
+            "scheduler_fallback": (
+                high_resolution and player.scheduler_final != "highres"
+            ),
             "seed": str(seed) if seed is not None else None,
             "fingerprint": fingerprint,
             "playback_seconds": round(playback_elapsed, 6),
@@ -183,6 +190,9 @@ def benchmark_playback(
         "benchmark_schema": 3,
         "benchmark_type": (
             "playback" if combined is None else "combined"
+        ),
+        "requested_scheduler": (
+            "highres" if high_resolution else "event"
         ),
         "fingerprint_version": FINGERPRINT_VERSION,
         "pattern": pattern,

@@ -1,5 +1,5 @@
 from dataclasses import asdict
-from threading import Event, Thread
+from threading import Thread
 from time import perf_counter, sleep
 
 from PySide6.QtCore import QTimer
@@ -9,6 +9,7 @@ from scripts.benchmark_overlay import MeasuredScenarioOverlay
 from scripts.benchmark_rendering import MeasuredRenderManager
 from src.core.events import Macro
 from src.core.monitor_geometry import MonitorGeometry
+from src.core.playback_cancellation import PlaybackCancellation
 from src.core.playback_mode import PlaybackMode
 from src.core.playback_parameters import PlaybackParameters
 from src.core.player import MacroPlayer
@@ -48,7 +49,7 @@ class CombinedPlayback:
         mode: PlaybackMode,
         parameters: PlaybackParameters,
     ) -> dict[str, object]:
-        cancel = Event()
+        cancel = PlaybackCancellation()
         errors: list[Exception] = []
         polls = 0
         live_polls = 0
