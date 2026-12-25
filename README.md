@@ -1,17 +1,21 @@
 ﻿<div align="center">
 
+<img src="docs/images/logo.png" width="120" alt="AutoPress">
+
 # AutoPress
 
 **Записывайте действия. Воспроизводите. Автоматизируйте.**
 
 Бесплатное приложение для автоматизации повторяющихся действий клавиатуры и мыши в Windows.
 
+![Release](https://img.shields.io/github/v/release/Dilichan/AutoPress?color=22c55e)
+![Downloads](https://img.shields.io/github/downloads/Dilichan/AutoPress/total)
 ![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4)
 ![Architecture](https://img.shields.io/badge/Architecture-x64-64748b)
 ![License](https://img.shields.io/github/license/Dilichan/AutoPress)
 ![Distribution](https://img.shields.io/badge/Portable-No%20installation-22c55e)
 
-[Руководство](docs/USER_GUIDE.md) · [Сообщить об ошибке](https://github.com/Dilichan/AutoPress/issues)
+[**Скачать AutoPress**](https://github.com/Dilichan/AutoPress/releases/latest/download/AutoPress.exe) · [Руководство](docs/USER_GUIDE.md) · [Сообщить об ошибке](https://github.com/Dilichan/AutoPress/issues)
 
 </div>
 
@@ -20,6 +24,12 @@
 AutoPress записывает действия клавиатуры и мыши, а затем воспроизводит их с сохранением последовательности, координат и временных интервалов.
 
 Приложение помогает автоматизировать повторяющиеся операции без написания скриптов и знания программирования.
+
+## Демонстрация работы
+
+<div align="center">
+  <img src="docs/images/demo.gif" width="850" alt="AutoPress Demo">
+</div>
 
 ## Возможности
 
@@ -35,9 +45,19 @@ AutoPress записывает действия клавиатуры и мыши
 | 🛑 | Аварийная остановка | Прерывание активного сценария |
 | 🔒 | Конфиденциальность | Локальное хранение записей |
 
+## Интерфейс
+
+| Оверлей | Библиотека макросов |
+|---|---|
+| ![Оверлей](docs/images/overlay.png) | ![Библиотека](docs/images/library.png) |
+
+### Визуализация сценария
+
+![Визуализация](docs/images/scenario.png)
+
 ## Скачать
 
-**Актуальная версия: 0.4.0**
+[![Скачать AutoPress](https://img.shields.io/badge/Скачать-AutoPress.exe-22c55e?style=for-the-badge&logo=windows)](https://github.com/Dilichan/AutoPress/releases/latest/download/AutoPress.exe)
 
 Готовые версии доступны в разделе [GitHub Releases](https://github.com/Dilichan/AutoPress/releases).
 
@@ -92,6 +112,13 @@ AutoPress не требует регистрации.
 
 Макросы и настройки хранятся локально на компьютере пользователя. Для записи и воспроизведения подключение к интернету не требуется.
 
+## Надёжность
+
+- 507 успешно пройденных автоматических тестов на момент выпуска 0.4.0
+- 5 проверенных интеграционных сценариев обновления и восстановления
+- Проверка типов и статический анализ кода
+- Проверенная независимая сборка без приватного ключа
+
 ## Документация
 
 - [Руководство пользователя](docs/USER_GUIDE.md)
@@ -99,6 +126,8 @@ AutoPress не требует регистрации.
 - [История изменений](CHANGELOG.md)
 - [Документация разработчика](docs/DEVELOPMENT.md)
 - [Архитектура](docs/ARCHITECTURE.md)
+
+- [Самостоятельная пересборка](docs/REBUILDING.md)
 
 ## Обратная связь
 
@@ -110,6 +139,11 @@ AutoPress не требует регистрации.
 
 Исходный код AutoPress распространяется под лицензией [MIT](LICENSE). Сторонние компоненты распространяются на условиях собственных лицензий.
 
+Лицензионные документы доступны через меню приложения «Лицензии».
+
+- [Лицензии сторонних компонентов](THIRD_PARTY_NOTICES.md)
+- [Исходники сторонних библиотек](https://github.com/Dilichan/AutoPress/releases/tag/v0.4.0)
+
 ---
 
 <div align="center">
@@ -117,4 +151,8 @@ AutoPress не требует регистрации.
 Made by [Dilichan](https://github.com/Dilichan)
 
 </div>
+
+
+
+
 
