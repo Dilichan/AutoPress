@@ -55,7 +55,7 @@ def compatibility_key(
 
     key = [version, report.get("benchmark_type"), report.get("profile"), result["pattern"],
            workload, report["entropy_seed"], fingerprints, hardware, metadata["runtime"], display,
-           metrics.get("display")]
+           metrics.get("display"), report.get("trace_detail", "full")]
     return sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()[:10]
 
 

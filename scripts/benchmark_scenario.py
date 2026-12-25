@@ -246,6 +246,7 @@ def benchmark(
     pattern: str,
     render_mode: RenderMode = RenderMode.AUTO,
     entropy_seed: int | None = None,
+    compact: bool = False,
 ) -> dict[str, object]:
     overlay = ProfiledOverlay()
     manager = MeasuredRenderManager(mode=render_mode)
@@ -430,10 +431,11 @@ def benchmark(
                 "Progress reset failed",
             )
 
-            paint_samples.extend(
-                {"cycle": cycle + 1, **asdict(sample)}
-                for sample in overlay.paint_samples
-            )
+            if not compact:
+                paint_samples.extend(
+                    {"cycle": cycle + 1, **asdict(sample)}
+                    for sample in overlay.paint_samples
+                )
             delivery_samples.extend(
                 {"cycle": cycle + 1, **asdict(sample)}
                 for sample in overlay.delivery_samples
@@ -464,6 +466,7 @@ def benchmark(
         return {
             "pattern": pattern,
             "benchmark_schema": 3,
+            "trace_detail": "compact" if compact else "full",
             "requested_backend": render_mode.value,
             "entropy_seed": str(entropy_root),
             "entropy_seed_policy": "random" if entropy_seed is None else "fixed",
@@ -548,6 +551,7 @@ def main() -> None:
         default="render",
     )
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--compact", action="store_true")
     parser.add_argument(
         "--scheduler",
         choices=("event", "highres"),
@@ -578,6 +582,7 @@ def main() -> None:
                 app, points, actions, updates, rebuilds, pattern,
                 RenderMode(args.renderer),
                 args.entropy_seed,
+                compact=args.compact,
             )
         elif args.benchmark == "resilience":
             result = benchmark_resilience(points, actions, rebuilds, args.entropy_seed)
@@ -593,6 +598,7 @@ def main() -> None:
                     points, actions, rebuilds, pattern,
                     args.entropy_seed, combined,
                     high_resolution=args.scheduler == "highres",
+                    compact=args.compact,
                 )
             finally:
                 if combined is not None:

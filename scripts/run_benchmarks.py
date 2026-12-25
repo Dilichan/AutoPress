@@ -45,6 +45,7 @@ def main() -> int:
         default="render",
     )
     parser.add_argument("--timeout", type=int)
+    parser.add_argument("--compact", action="store_true")
     parser.add_argument(
         "--renderer",
         choices=[mode.value for mode in RenderMode],
@@ -112,6 +113,7 @@ def main() -> int:
         "timestamp": timestamp,
         "profile": args.profile,
         "benchmark_schema": 3,
+        "trace_detail": "compact" if args.compact else "full",
         "metadata": collect_metadata(),
         "workload": {
             "points": points,
@@ -193,6 +195,7 @@ def main() -> int:
                         str(entropy_seed),
                         "--output",
                         str(source.resolve()),
+                        *(["--compact"] if args.compact else []),
                     ],
                     stdout=log,
                     stderr=subprocess.STDOUT,

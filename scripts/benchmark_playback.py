@@ -1,6 +1,8 @@
+from collections import defaultdict
 from dataclasses import asdict
 from functools import partial
 from hashlib import sha256
+from heapq import nlargest
 from random import Random
 from time import perf_counter, process_time
 from typing import cast
@@ -17,7 +19,7 @@ from scripts.benchmark_scenario import (
     create_scenario,
     require,
 )
-from scripts.benchmark_timing import analyze_timing
+from scripts.benchmark_timing import analyze_timing, timing_statistics
 from scripts.benchmark_workload import create_macro, validate_variation
 from src.core.playback_diagnostics import compare_macros
 from src.core.playback_mode import PlaybackMode
@@ -35,6 +37,7 @@ def benchmark_playback(
     entropy_seed: int | None = None,
     combined: CombinedPlayback | None = None,
     high_resolution: bool = True,
+    compact: bool = False,
 ) -> dict[str, object]:
     exact = pattern == "keyboard_exact"
     workload = "keyboard_only" if exact else pattern
@@ -173,6 +176,32 @@ def benchmark_playback(
             backend.timestamps_ns,
             operations,
         )
+        if compact:
+            delays = cast(list[dict[str, object]], correlation["delays"])
+            most_delayed = nlargest(100, delays, key=lambda delay: float(str(delay["error_ms"])))
+            correlation["delays"] = most_delayed
+            correlation["recorded_delays"] = len(most_delayed)
+            if combined_metrics:
+                operation_times: dict[str, list[float]] = defaultdict(list)
+                for operation in operations:
+                    started_ns = int(str(operation["started_ns"]))
+                    finished_ns = int(str(operation["finished_ns"]))
+                    operation_times[str(operation["operation"])].append(
+                        (finished_ns - started_ns) / 1e6
+                    )
+                combined_metrics["operation_summary"] = {
+                    name: {"count": len(samples), **timing_statistics(samples)}
+                    for name, samples in operation_times.items()
+                }
+                paints = cast(list[dict[str, float]], combined_metrics["paint_samples"])
+                combined_metrics["paint_summary"] = {
+                    **timing_statistics([paint["elapsed_ms"] for paint in paints]),
+                    "count": len(paints),
+                    "regional_count": sum(
+                        0 < paint["region_pixels"] < paint["window_pixels"] for paint in paints
+                    ),
+                }
+                del combined_metrics["operation_samples"], combined_metrics["paint_samples"]
 
         cycles.append({
             "cycle": cycle + 1,
@@ -216,6 +245,7 @@ def benchmark_playback(
 
     return {
         "benchmark_schema": 3,
+        "trace_detail": "compact" if compact else "full",
         "benchmark_type": (
             "playback" if combined is None else "combined"
         ),
