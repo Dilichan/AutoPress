@@ -63,18 +63,14 @@ class SendInputBackend(InputBackend):
     ) -> None:
         native = api.Input()
         native.type = api.INPUT_MOUSE
-        native.data.mouse = api.MouseInput(
-            x, y, data & 0xFFFFFFFF, flags, 0, 0
-        )
+        native.data.mouse = api.MouseInput(x, y, data & 0xFFFFFFFF, flags, 0, 0)
         send_native(native)
 
     def _move(self, x: int, y: int) -> None:
         left, top, width, height = virtual_screen()
 
         self._mouse(
-            api.MOUSEEVENTF_MOVE
-            | api.MOUSEEVENTF_ABSOLUTE
-            | api.MOUSEEVENTF_VIRTUALDESK,
+            api.MOUSEEVENTF_MOVE | api.MOUSEEVENTF_ABSOLUTE | api.MOUSEEVENTF_VIRTUALDESK,
             normalize_coordinate(x, left, width),
             normalize_coordinate(y, top, height),
         )
@@ -98,9 +94,7 @@ class SendInputBackend(InputBackend):
 
         native = api.Input()
         native.type = api.INPUT_KEYBOARD
-        native.data.keyboard = api.KeyboardInput(
-            vk, scan, flags, 0, 0
-        )
+        native.data.keyboard = api.KeyboardInput(vk, scan, flags, 0, 0)
 
         send_native(native)
 
@@ -162,11 +156,7 @@ class SendInputBackend(InputBackend):
         elif isinstance(event, MouseWheelEvent):
             self._move(event.x, event.y)
 
-            flags = (
-                api.MOUSEEVENTF_HWHEEL
-                if event.horizontal
-                else api.MOUSEEVENTF_WHEEL
-            )
+            flags = api.MOUSEEVENTF_HWHEEL if event.horizontal else api.MOUSEEVENTF_WHEEL
 
             self._mouse(flags, data=event.delta)
 
@@ -178,17 +168,13 @@ class SendInputBackend(InputBackend):
 
         for event in reversed(list(self._keys.values())):
             try:
-                self._keyboard(
-                    event.model_copy(update={"pressed": False})
-                )
+                self._keyboard(event.model_copy(update={"pressed": False}))
             except Exception as error:
                 errors.append(error)
 
         for button_event in reversed(list(self._buttons.values())):
             try:
-                self._button(
-                    button_event.model_copy(update={"pressed": False})
-                )
+                self._button(button_event.model_copy(update={"pressed": False}))
             except Exception as error:
                 errors.append(error)
 

@@ -1,4 +1,4 @@
-﻿from dataclasses import dataclass, field
+from dataclasses import dataclass, field
 
 from src.core.events import (
     KeyboardEvent,
@@ -152,4 +152,3 @@ def build_scenario(macro: Macro) -> Scenario:
             )
 
     return scenario
-

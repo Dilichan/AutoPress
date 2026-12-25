@@ -9,9 +9,7 @@ class MacroStorage:
         self.directory.mkdir(parents=True, exist_ok=True)
 
     def save(self, macro: Macro) -> Path:
-        timestamp = macro.created_at.astimezone().strftime(
-            "%Y-%m-%d_%H-%M-%S"
-        )
+        timestamp = macro.created_at.astimezone().strftime("%Y-%m-%d_%H-%M-%S")
         duration = round(macro.duration, 2)
         name = f"{timestamp}_{duration}s_{macro.id[:8]}.json"
         path = self.directory / name
@@ -25,9 +23,7 @@ class MacroStorage:
         return path
 
     def load(self, path: Path) -> Macro:
-        return Macro.model_validate_json(
-            path.read_text(encoding="utf-8")
-        )
+        return Macro.model_validate_json(path.read_text(encoding="utf-8"))
 
     def list_macros(self) -> list[Path]:
         return sorted(
@@ -62,7 +58,10 @@ class MacroStorage:
             raise ValueError("Invalid characters in file name")
 
         reserved = {
-            "CON", "PRN", "AUX", "NUL",
+            "CON",
+            "PRN",
+            "AUX",
+            "NUL",
             *(f"COM{i}" for i in range(1, 10)),
             *(f"LPT{i}" for i in range(1, 10)),
         }

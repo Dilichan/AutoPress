@@ -29,10 +29,7 @@ class MacroLibrary(QDialog):
         self.selected_id = selected_id
 
         self.setWindowTitle("Библиотека макросов")
-        self.setWindowFlags(
-            Qt.WindowType.Tool
-            | Qt.WindowType.WindowStaysOnTopHint
-        )
+        self.setWindowFlags(Qt.WindowType.Tool | Qt.WindowType.WindowStaysOnTopHint)
         self.resize(440, 340)
 
         self.setStyleSheet("""
@@ -64,9 +61,7 @@ class MacroLibrary(QDialog):
         self.heading = QLabel("Библиотека макросов")
         self.entries = QListWidget()
         self.hints = QLabel(
-            "Стрелки: выбор | Enter: подтвердить\n"
-            "F2: переименовать | Delete: удалить\n"
-            "Esc: закрыть"
+            "Стрелки: выбор | Enter: подтвердить\nF2: переименовать | Delete: удалить\nEsc: закрыть"
         )
 
         layout = QVBoxLayout(self)
@@ -80,9 +75,7 @@ class MacroLibrary(QDialog):
 
         self._rename_path: Path | None = None
 
-        self.rename_editor.returnPressed.connect(
-            self.finish_rename
-        )
+        self.rename_editor.returnPressed.connect(self.finish_rename)
 
         self._shortcuts = []
 
@@ -96,9 +89,7 @@ class MacroLibrary(QDialog):
             shortcut.activated.connect(callback)
             self._shortcuts.append(shortcut)
 
-        self.entries.itemDoubleClicked.connect(
-            lambda _: self.choose()
-        )
+        self.entries.itemDoubleClicked.connect(lambda _: self.choose())
 
         self.reload()
         self.entries.setFocus()
@@ -116,9 +107,7 @@ class MacroLibrary(QDialog):
                 continue
 
             item = QListWidgetItem(
-                f"{path.stem}\n"
-                f"{macro.duration:.2f} сек. | "
-                f"{len(macro.events)} событий"
+                f"{path.stem}\n{macro.duration:.2f} сек. | {len(macro.events)} событий"
             )
 
             item.setData(Qt.ItemDataRole.UserRole, str(path))
@@ -127,10 +116,7 @@ class MacroLibrary(QDialog):
             if macro.id == self.selected_id:
                 selected_row = self.entries.count() - 1
 
-        self.heading.setText(
-            f"Библиотека макросов: {self.entries.count()}"
-            f" | Ошибок: {invalid}"
-        )
+        self.heading.setText(f"Библиотека макросов: {self.entries.count()} | Ошибок: {invalid}")
 
         if self.entries.count():
             self.entries.setCurrentRow(selected_row)
@@ -178,9 +164,7 @@ class MacroLibrary(QDialog):
         self.rename_editor.setFocus()
         self.rename_editor.selectAll()
 
-        self.hints.setText(
-            "Enter: сохранить имя | Esc: отменить"
-        )
+        self.hints.setText("Enter: сохранить имя | Esc: отменить")
 
         for shortcut in self._shortcuts:
             shortcut.setEnabled(False)
@@ -192,9 +176,7 @@ class MacroLibrary(QDialog):
             return
 
         try:
-            self.storage.rename(
-                path, self.rename_editor.text()
-            )
+            self.storage.rename(path, self.rename_editor.text())
         except (OSError, ValueError) as error:
             self.hints.setText(f"Ошибка: {error}")
             self.rename_editor.setFocus()
@@ -213,22 +195,16 @@ class MacroLibrary(QDialog):
             shortcut.setEnabled(True)
 
         self.hints.setText(
-            "Стрелки: выбор | Enter: подтвердить\n"
-            "F2: переименовать | Delete: удалить\n"
-            "Esc: закрыть"
+            "Стрелки: выбор | Enter: подтвердить\nF2: переименовать | Delete: удалить\nEsc: закрыть"
         )
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
-        if (
-            self._rename_path is not None
-            and event.key() == Qt.Key.Key_Escape
-        ):
+        if self._rename_path is not None and event.key() == Qt.Key.Key_Escape:
             self.cancel_rename()
             event.accept()
             return
 
         super().keyPressEvent(event)
-
 
     def delete_current(self) -> None:
         path = self.current_path()
@@ -240,8 +216,7 @@ class MacroLibrary(QDialog):
             self,
             "Удаление макроса",
             f"Удалить запись?\n{path.stem}",
-            QMessageBox.StandardButton.Yes
-            | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
 
@@ -259,5 +234,3 @@ class MacroLibrary(QDialog):
             QMessageBox.warning(self, "Ошибка", str(error))
 
         self.reload()
-
-

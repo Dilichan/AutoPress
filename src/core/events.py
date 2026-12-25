@@ -51,12 +51,9 @@ class Macro(BaseModel):
 
     schema_version: Literal[1] = 1
     id: str = Field(default_factory=lambda: uuid4().hex)
-    created_at: datetime = Field(
-        default_factory=lambda: datetime.now(UTC)
-    )
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     duration: float = Field(ge=0)
     events: list[InputEvent] = Field(default_factory=list)
-
 
     @model_validator(mode="after")
     def validate_timeline(self) -> "Macro":

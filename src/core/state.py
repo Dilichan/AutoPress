@@ -12,37 +12,51 @@ class AppState(StrEnum):
 
 
 ALLOWED_TRANSITIONS: dict[AppState, frozenset[AppState]] = {
-    AppState.IDLE: frozenset({
-        AppState.RECORDING,
-        AppState.PLAYING,
-        AppState.SELECTING_MACRO,
-        AppState.CONFIGURING,
-        AppState.ERROR,
-    }),
-    AppState.RECORDING: frozenset({
-        AppState.STOPPING,
-        AppState.ERROR,
-    }),
-    AppState.PLAYING: frozenset({
-        AppState.STOPPING,
-        AppState.ERROR,
-    }),
-    AppState.SELECTING_MACRO: frozenset({
-        AppState.IDLE,
-        AppState.ERROR,
-    }),
-    AppState.CONFIGURING: frozenset({
-        AppState.IDLE,
-        AppState.ERROR,
-    }),
-    AppState.STOPPING: frozenset({
-        AppState.IDLE,
-        AppState.ERROR,
-    }),
-    AppState.ERROR: frozenset({
-        AppState.IDLE,
-        AppState.STOPPING,
-    }),
+    AppState.IDLE: frozenset(
+        {
+            AppState.RECORDING,
+            AppState.PLAYING,
+            AppState.SELECTING_MACRO,
+            AppState.CONFIGURING,
+            AppState.ERROR,
+        }
+    ),
+    AppState.RECORDING: frozenset(
+        {
+            AppState.STOPPING,
+            AppState.ERROR,
+        }
+    ),
+    AppState.PLAYING: frozenset(
+        {
+            AppState.STOPPING,
+            AppState.ERROR,
+        }
+    ),
+    AppState.SELECTING_MACRO: frozenset(
+        {
+            AppState.IDLE,
+            AppState.ERROR,
+        }
+    ),
+    AppState.CONFIGURING: frozenset(
+        {
+            AppState.IDLE,
+            AppState.ERROR,
+        }
+    ),
+    AppState.STOPPING: frozenset(
+        {
+            AppState.IDLE,
+            AppState.ERROR,
+        }
+    ),
+    AppState.ERROR: frozenset(
+        {
+            AppState.IDLE,
+            AppState.STOPPING,
+        }
+    ),
 }
 
 
@@ -62,8 +76,6 @@ class StateMachine:
             return
 
         if not self.can_transition(target):
-            raise RuntimeError(
-                f"Invalid state transition: {self._state} -> {target}"
-            )
+            raise RuntimeError(f"Invalid state transition: {self._state} -> {target}")
 
         self._state = target

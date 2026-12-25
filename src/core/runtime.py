@@ -13,6 +13,7 @@ def application_root() -> Path:
     directory.mkdir(parents=True, exist_ok=True)
     return directory
 
+
 def configure_logging(root: Path) -> logging.Logger:
     directory = root / "logs"
     directory.mkdir(parents=True, exist_ok=True)
@@ -24,9 +25,7 @@ def configure_logging(root: Path) -> logging.Logger:
     if logger.handlers:
         return logger
 
-    formatter = logging.Formatter(
-        "%(asctime)s | %(levelname)s | %(message)s"
-    )
+    formatter = logging.Formatter("%(asctime)s | %(levelname)s | %(message)s")
 
     handler = RotatingFileHandler(
         directory / "application.log",
@@ -104,9 +103,7 @@ def install_native_diagnostics(root: Path, logger: logging.Logger) -> None:
 
     from PySide6.QtCore import QtMsgType, qInstallMessageHandler
 
-    crash_file = (root / "logs" / "native_crash.log").open(
-        "a", encoding="utf-8"
-    )
+    crash_file = (root / "logs" / "native_crash.log").open("a", encoding="utf-8")
     faulthandler.enable(file=crash_file, all_threads=True)
 
     def cleanup() -> None:

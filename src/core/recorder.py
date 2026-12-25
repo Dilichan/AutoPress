@@ -30,9 +30,7 @@ class MacroRecorder:
 
             elapsed = perf_counter() - self._started
 
-            self._events.append(
-                event.model_copy(update={"time": elapsed})
-            )
+            self._events.append(event.model_copy(update={"time": elapsed}))
 
     def stop(self) -> Macro:
         with self._lock:

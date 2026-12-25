@@ -68,6 +68,3 @@ class HotkeyManager(QAbstractNativeEventFilter):
 
         self._callback(hotkey.action)
         return True, 0
-
-
-

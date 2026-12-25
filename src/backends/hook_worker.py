@@ -98,9 +98,7 @@ class HookWorker:
                     0,
                 )
 
-        return api.user32.CallNextHookEx(
-            None, code, message, address
-        )
+        return api.user32.CallNextHookEx(None, code, message, address)
 
     def _mouse_callback(
         self,
@@ -132,9 +130,7 @@ class HookWorker:
                     0,
                 )
 
-        return api.user32.CallNextHookEx(
-            None, code, message, address
-        )
+        return api.user32.CallNextHookEx(None, code, message, address)
 
     def _run(self) -> None:
         keyboard_hook = None
@@ -205,5 +201,3 @@ class HookWorker:
 
             self._thread_id = 0
             self._ready.set()
-
-

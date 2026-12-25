@@ -28,15 +28,9 @@ class OverlayConfigurator:
 
         self._backup = self.overlay.settings.model_copy(deep=True)
 
-        self.overlay.setWindowFlag(
-            Qt.WindowType.WindowTransparentForInput, False
-        )
-        self.overlay.setWindowFlag(
-            Qt.WindowType.WindowDoesNotAcceptFocus, False
-        )
-        self.overlay.setAttribute(
-            Qt.WidgetAttribute.WA_ShowWithoutActivating, False
-        )
+        self.overlay.setWindowFlag(Qt.WindowType.WindowTransparentForInput, False)
+        self.overlay.setWindowFlag(Qt.WindowType.WindowDoesNotAcceptFocus, False)
+        self.overlay.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, False)
 
         self.overlay.show()
         self.overlay.raise_()
@@ -62,15 +56,9 @@ class OverlayConfigurator:
 
         self._backup = None
 
-        self.overlay.setWindowFlag(
-            Qt.WindowType.WindowTransparentForInput, True
-        )
-        self.overlay.setWindowFlag(
-            Qt.WindowType.WindowDoesNotAcceptFocus, True
-        )
-        self.overlay.setAttribute(
-            Qt.WidgetAttribute.WA_ShowWithoutActivating, True
-        )
+        self.overlay.setWindowFlag(Qt.WindowType.WindowTransparentForInput, True)
+        self.overlay.setWindowFlag(Qt.WindowType.WindowDoesNotAcceptFocus, True)
+        self.overlay.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
 
         self.overlay.setWindowOpacity(settings.opacity)
         self.overlay.restore_position()
@@ -84,11 +72,7 @@ class OverlayConfigurator:
         key = event.key()
         settings = self.overlay.settings
 
-        step = (
-            50
-            if event.modifiers() & Qt.KeyboardModifier.ShiftModifier
-            else 10
-        )
+        step = 50 if event.modifiers() & Qt.KeyboardModifier.ShiftModifier else 10
 
         directions = {
             Qt.Key.Key_Left: (-step, 0),
@@ -110,14 +94,10 @@ class OverlayConfigurator:
             settings.y = self.overlay.y()
 
         elif key in (Qt.Key.Key_Plus, Qt.Key.Key_Equal):
-            settings.opacity = min(
-                1.0, round(settings.opacity + 0.05, 2)
-            )
+            settings.opacity = min(1.0, round(settings.opacity + 0.05, 2))
 
         elif key == Qt.Key.Key_Minus:
-            settings.opacity = max(
-                0.2, round(settings.opacity - 0.05, 2)
-            )
+            settings.opacity = max(0.2, round(settings.opacity - 0.05, 2))
 
         elif key == Qt.Key.Key_Tab:
             screens = QApplication.screens()

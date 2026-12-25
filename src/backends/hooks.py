@@ -30,7 +30,8 @@ def decode_keyboard(
         vk=data.vkCode,
         scan=data.scanCode,
         extended=bool(data.flags & api.LLKHF_EXTENDED),
-        pressed=message in (
+        pressed=message
+        in (
             api.WM_KEYDOWN,
             api.WM_SYSKEYDOWN,
         ),
@@ -51,9 +52,7 @@ def decode_mouse(
         return MouseMoveEvent(time=0, x=x, y=y)
 
     if message in (api.WM_MOUSEWHEEL, api.WM_MOUSEHWHEEL):
-        delta = ctypes.c_short(
-            (data.mouseData >> 16) & 0xFFFF
-        ).value
+        delta = ctypes.c_short((data.mouseData >> 16) & 0xFFFF).value
 
         return MouseWheelEvent(
             time=0,
@@ -89,12 +88,14 @@ def decode_mouse(
     if message in buttons:
         button, pressed = buttons[message]
 
-        return MouseButtonEvent.model_validate({
-            "time": 0,
-            "x": x,
-            "y": y,
-            "button": button,
-            "pressed": pressed,
-        })
+        return MouseButtonEvent.model_validate(
+            {
+                "time": 0,
+                "x": x,
+                "y": y,
+                "button": button,
+                "pressed": pressed,
+            }
+        )
 
     return None
