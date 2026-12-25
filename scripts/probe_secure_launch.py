@@ -1,7 +1,9 @@
 import ctypes
 import subprocess
 import sys
+from collections.abc import Callable
 from ctypes import wintypes
+from typing import Any, cast
 
 import win32api
 import win32job
@@ -203,7 +205,8 @@ def main() -> None:
     event = None
 
     try:
-        job = win32job.CreateJobObject(None, "")
+        create_job = cast(Callable[..., Any], win32job.CreateJobObject)
+        job = create_job(None, "")
 
         limits = win32job.QueryInformationJobObject(
             job,

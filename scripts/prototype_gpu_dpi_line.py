@@ -221,7 +221,7 @@ def main() -> None:
     print(f"DPI: {ratio:.2f} | Framebuffer: {width}x{height}")
 
     program.setUniformValue(
-        "viewport", QVector2D(width, height)
+        program.uniformLocation("viewport"), QVector2D(width, height)
     )
 
     vao = QOpenGLVertexArrayObject()

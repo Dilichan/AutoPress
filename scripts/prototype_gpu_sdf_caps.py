@@ -207,7 +207,7 @@ def main() -> None:
     width, height = 2560, 1440
 
     program.setUniformValue(
-        "viewport", QVector2D(width, height)
+        program.uniformLocation("viewport"), QVector2D(width, height)
     )
 
     vao = QOpenGLVertexArrayObject()

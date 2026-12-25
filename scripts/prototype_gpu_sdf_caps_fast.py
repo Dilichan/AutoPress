@@ -201,7 +201,7 @@ def main() -> None:
     width, height = 2560, 1440
 
     program.setUniformValue(
-        "viewport", QVector2D(width, height)
+        program.uniformLocation("viewport"), QVector2D(width, height)
     )
 
     vao = QOpenGLVertexArrayObject()
@@ -293,7 +293,7 @@ def main() -> None:
         instance_count = len(vertices) // 5
 
         program.setUniformValue(
-            "instance_count", instance_count
+            program.uniformLocation("instance_count"), instance_count
         )
 
         extra.glDrawArraysInstanced(
