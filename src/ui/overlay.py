@@ -23,6 +23,7 @@ class Overlay(QWidget):
         self.key_handler: Callable[[QKeyEvent], bool] | None = None
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._state = AppState.IDLE
+        self.settings_open = False
         self.playback_mode = PlaybackMode.EXACT
         self.playback_cycle = 0
         self._started = monotonic()
@@ -180,19 +181,24 @@ class Overlay(QWidget):
             details = "Выберите сохранённую запись"
             color = "#93b4ed"
 
+        elif self._state == AppState.CONFIGURING and self.settings_open:
+            title = "Настройки"
+            details = (
+                "Изменение параметров"
+            )
+            color = "#93b4ed"
+
         elif self._state == AppState.CONFIGURING:
-            title = "Настройка оверлея"
+            title = "Положение оверлея"
             screen = self.screen()
             monitor = screen.name() if screen else "Unknown"
             details = (
                 f"Монитор: {monitor}\n"
-                f"Непрозрачность: {self.settings.opacity:.0%}\n"
-                "Стрелки  Перемещение\n"
-                "Shift + стрелки  Ускорение\n"
-                "+ / -  Непрозрачность\n"
+                "↑ ↓ ← →  Перемещение\n"
+                "Shift + ↑ ↓ ← →  Ускорение\n"
                 "Tab  Следующий монитор\n"
-                "Enter  Сохранить\n"
-                "Esc  Отменить"
+                "Enter  Применить и вернуться\n"
+                "Esc  Отменить и вернуться"
             )
             color = "#93b4ed"
 
@@ -215,7 +221,7 @@ class Overlay(QWidget):
                     "Ctrl+B  Воспроизведение\n"
                     "Ctrl+N  Точное воспроизведение\n"
                     "Ctrl+M  Библиотека макросов\n"
-                    "Ctrl+Alt+O  Настройка оверлея\n"
+                    "Ctrl+Alt+O  Настройки\n"
                     "Ctrl+Alt+H  Скрыть оверлей\n"
                     "Ctrl+Alt+V  Визуализация сценария\n"
                     "F12  Аварийная остановка\n"
@@ -232,5 +238,5 @@ class Overlay(QWidget):
 
         self.adjustSize()
 
-        active = self._state != AppState.IDLE
+        active = self._state != AppState.IDLE and not self.settings_open
         self.setVisible(self.settings.visible or active)

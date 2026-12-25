@@ -21,6 +21,8 @@ class AppSettings(BaseModel):
     overlay: OverlaySettings = Field(default_factory=OverlaySettings)
     selected_macro: str | None = None
     repeat_playback: bool = True
+    position_variation_px: int = Field(default=5, ge=0)
+    time_variation_percent: float = Field(default=0.3, ge=0, le=100)
     scenario_visible: bool = False
     auto_check_updates: bool = True
 

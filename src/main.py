@@ -26,6 +26,7 @@ from src.ui.macro_library import MacroLibrary
 from src.ui.overlay import Overlay
 from src.ui.overlay_configurator import OverlayConfigurator
 from src.ui.scenario_overlay_manager import ScenarioOverlayManager
+from src.ui.settings_dialog import SettingsDialog
 from src.ui.tray import ApplicationTray
 from src.ui.update_controller import UpdateController
 from src.updates.install_target import supports_self_update
@@ -220,6 +221,8 @@ def main() -> int:
         if save:
             settings_storage.save(settings)
 
+        QTimer.singleShot(0, open_settings)
+
     configurator = OverlayConfigurator(overlay, finish_configuration)
     overlay.key_handler = configurator.handle_key
 
@@ -227,6 +230,9 @@ def main() -> int:
 
     def emergency_stop(source: str = "Hotkey or tray") -> None:
         try:
+            if settings_dialog is not None:
+                settings_dialog.reject()
+
             if library is not None:
                 library.reject()
 
@@ -242,8 +248,104 @@ def main() -> int:
         controller.request_playback_cancel,
     )
 
+    settings_dialog: SettingsDialog | None = None
+
+    def open_settings() -> None:
+        nonlocal settings_dialog
+
+        if controller.state != AppState.IDLE:
+            return
+
+        if settings_dialog is not None:
+            return
+
+        dialog = SettingsDialog(settings)
+        settings_dialog = dialog
+        overlay.settings_open = True
+
+        controller.machine.transition(AppState.CONFIGURING)
+        tray.set_state(AppState.CONFIGURING)
+
+        accepted = False
+
+        save_timer = QTimer(dialog)
+        save_timer.setSingleShot(True)
+        save_timer.setInterval(300)
+
+        def save_settings() -> None:
+            try:
+                settings_storage.save(settings)
+            except OSError as error:
+                logger.exception("Settings save error: %s", error)
+
+        def apply_settings() -> None:
+            updated = dialog.values(settings)
+            scenario_changed = (
+                settings.scenario_visible != updated.scenario_visible
+            )
+
+            for field, value in updated.overlay.model_dump().items():
+                setattr(settings.overlay, field, value)
+
+            settings.position_variation_px = updated.position_variation_px
+            settings.time_variation_percent = updated.time_variation_percent
+            settings.repeat_playback = updated.repeat_playback
+            settings.scenario_visible = updated.scenario_visible
+            settings.auto_check_updates = updated.auto_check_updates
+
+            overlay.setWindowOpacity(settings.overlay.opacity)
+            overlay.refresh()
+
+            tray.set_scenario_visible(settings.scenario_visible)
+            tray.set_auto_update(settings.auto_check_updates)
+
+            if scenario_changed:
+                refresh_scenario()
+
+            save_timer.start()
+
+        save_timer.timeout.connect(save_settings)
+        def reset_overlay_position() -> None:
+            settings.overlay.x = None
+            settings.overlay.y = None
+            settings.overlay.monitor = None
+            overlay.restore_position()
+            save_timer.start()
+
+        dialog.position_reset.connect(reset_overlay_position)
+        dialog.changed.connect(apply_settings)
+
+        try:
+            accepted = dialog.exec() == QDialog.DialogCode.Accepted
+        finally:
+            save_timer.stop()
+            save_settings()
+
+            settings_dialog = None
+            overlay.settings_open = False
+
+            if controller.state == AppState.CONFIGURING:
+                controller.machine.transition(AppState.IDLE)
+
+            overlay.set_state(controller.state)
+            tray.set_state(controller.state)
+
+        if accepted and dialog.edit_position:
+            controller.machine.transition(AppState.CONFIGURING)
+            overlay.set_state(AppState.CONFIGURING)
+            configurator.start()
+
     def handle_hotkey(action: HotkeyAction) -> None:
         try:
+            if settings_dialog is not None:
+                if action == HotkeyAction.EMERGENCY_STOP:
+                    settings_dialog.reject()
+                    emergency_stop()
+                elif action == HotkeyAction.EXIT:
+                    settings_dialog.reject()
+                    app.quit()
+                return
+
             if action == HotkeyAction.EXIT:
                 app.quit()
                 return
@@ -309,9 +411,7 @@ def main() -> int:
 
             if action == HotkeyAction.OVERLAY_SETTINGS:
                 if controller.state == AppState.IDLE:
-                    controller.machine.transition(AppState.CONFIGURING)
-                    overlay.set_state(AppState.CONFIGURING)
-                    configurator.start()
+                    open_settings()
                 elif configurator.active:
                     configurator.finish(True)
                 return

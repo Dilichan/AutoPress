@@ -86,7 +86,7 @@ class ApplicationTray(QObject):
         self.scenario.setCheckable(True)
         self.scenario.triggered.connect(lambda: callback(HotkeyAction.SCENARIO_VISIBILITY))
 
-        self.configuration = self.menu.addAction("Настройка оверлея")
+        self.configuration = self.menu.addAction("Настройки")
         self.configuration.triggered.connect(lambda: callback(HotkeyAction.OVERLAY_SETTINGS))
 
         folder = self.menu.addAction("Открыть папку записей")
