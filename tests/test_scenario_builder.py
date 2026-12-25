@@ -67,3 +67,45 @@ def test_screen_boundary() -> None:
     )
 
     assert scenario.events == original.events
+
+
+@pytest.mark.parametrize("direction", [-1, 1])
+def test_keyboard_hold_duration(direction: int) -> None:
+    from src.core.events import KeyboardEvent
+
+    original = Macro(
+        duration=2,
+        events=[
+            KeyboardEvent(time=0.5, vk=65, scan=30, pressed=True),
+            KeyboardEvent(time=1.5, vk=65, scan=30, pressed=False),
+        ],
+    )
+
+    scenario = build_test_scenario(
+        original,
+        PlaybackParameters(),
+        ScreenBounds(0, 0, 1920, 1080),
+        direction,
+    )
+
+    hold = scenario.events[1].time - scenario.events[0].time
+
+    assert hold == pytest.approx(1 + direction * 0.003)
+    assert isinstance(scenario.events[0], KeyboardEvent)
+    assert isinstance(scenario.events[1], KeyboardEvent)
+    assert scenario.events[0].pressed
+    assert not scenario.events[1].pressed
+
+
+def test_invalid_original_position() -> None:
+    original = Macro(
+        duration=0,
+        events=[MouseMoveEvent(time=0, x=2000, y=100)],
+    )
+
+    with pytest.raises(ValueError, match="outside screen"):
+        build_test_scenario(
+            original,
+            PlaybackParameters(),
+            ScreenBounds(0, 0, 1920, 1080),
+        )
