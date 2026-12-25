@@ -15,6 +15,7 @@ JOURNAL_FILE = re.compile(r"transaction-([0-9a-f]{32})\.json")
 TERMINAL_STATES = frozenset(
     {
         TransactionState.CONFIRMED,
+        TransactionState.ABORTED,
         TransactionState.ROLLED_BACK,
     }
 )

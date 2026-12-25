@@ -1,3 +1,4 @@
+from src.updates.install_abort import abort_prepared_installation
 from src.updates.install_rollback import rollback_installation
 from src.updates.mutex import update_mutex
 from src.updates.security import (
@@ -35,6 +36,9 @@ def recover_installation(
                 handles["updater"],
                 transaction_id,
             )
+
+        if transaction.state == TransactionState.PREPARED:
+            return abort_prepared_installation(transaction_id)
 
         if requires_rollback(transaction.state):
             return rollback_installation(transaction_id)

@@ -9,6 +9,7 @@ from src.updates.versioning import is_newer, parse_version
 
 class TransactionState(StrEnum):
     PREPARED = "prepared"
+    ABORTED = "aborted"
     REPLACING = "replacing"
     REPLACED = "replaced"
     CONFIRMED = "confirmed"
@@ -71,6 +72,7 @@ ALLOWED_TRANSITIONS = {
     TransactionState.PREPARED: frozenset(
         {
             TransactionState.REPLACING,
+            TransactionState.ABORTED,
         }
     ),
     TransactionState.REPLACING: frozenset(
@@ -91,6 +93,7 @@ ALLOWED_TRANSITIONS = {
         }
     ),
     TransactionState.CONFIRMED: frozenset(),
+    TransactionState.ABORTED: frozenset(),
     TransactionState.ROLLED_BACK: frozenset(),
 }
 

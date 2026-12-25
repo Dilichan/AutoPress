@@ -8,7 +8,7 @@ from uuid import uuid4
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from src.updates.install_confirm import confirm_installation
-from src.updates.install_files import backup_name
+from src.updates.install_files import backup_name, staged_name
 from src.updates.install_recovery import recover_installation
 from src.updates.install_replace import replace_prepared_files
 from src.updates.install_target import open_install_directory
@@ -21,6 +21,7 @@ from src.updates.native_fs import (
     open_relative_binary_file,
 )
 from src.updates.security import (
+    UpdateSecurityError,
     create_secure_directory,
     open_update_storage,
     validate_file_handle,
@@ -44,7 +45,7 @@ def remove_file(parent: int, name: str) -> None:
         mark_file_for_deletion(handle)
 
 
-def run_test(*, confirm: bool) -> None:
+def run_test(*, confirm: bool, abort: bool = False) -> None:
     directory = Path("C:/Program Files") / f"AutoPress-Test-{uuid4().hex}"
     path = directory / "AutoPress.exe"
 
@@ -105,42 +106,68 @@ def run_test(*, confirm: bool) -> None:
 
             print("PASS: Signed transaction prepared")
 
-            transaction = replace_prepared_files(identifier)
-
-            assert transaction.state == TransactionState.REPLACED
-            assert path.read_bytes() == replacement
-
-            print("PASS: Verified atomic replacement")
-
-            if confirm:
-                transaction = confirm_installation(
-                    identifier,
-                    "0.4.0",
-                    path,
-                )
-
-                assert transaction.state == TransactionState.CONFIRMED
-                assert path.read_bytes() == replacement
-
-                print("PASS: Installation confirmed")
-
-                recovered = recover_installation(identifier)
-                assert recovered.state == TransactionState.CONFIRMED
-
-                print("PASS: Confirmed installation preserved")
-
-            else:
+            if abort:
                 transaction = recover_installation(identifier)
 
-                assert transaction.state == TransactionState.ROLLED_BACK
+                assert transaction.state == TransactionState.ABORTED
                 assert path.read_bytes() == original
 
-                print("PASS: Interrupted installation rolled back")
+                print("PASS: Prepared installation aborted")
 
                 recovered = recover_installation(identifier)
-                assert recovered.state == TransactionState.ROLLED_BACK
+                assert recovered == transaction
 
-                print("PASS: Repeated recovery is safe")
+                print("PASS: Repeated abort is safe")
+
+                try:
+                    replace_prepared_files(identifier)
+                except UpdateSecurityError:
+                    print("PASS: Aborted installation rejected")
+                else:
+                    raise AssertionError("Aborted installation accepted")
+
+                assert path.read_bytes() == original
+
+                with open_install_directory(path, allow_write_sharing=True) as parent:
+                    remove_file(parent, staged_name(identifier))
+
+            else:
+                transaction = replace_prepared_files(identifier)
+
+                assert transaction.state == TransactionState.REPLACED
+                assert path.read_bytes() == replacement
+
+                print("PASS: Verified atomic replacement")
+
+                if confirm:
+                    transaction = confirm_installation(
+                        identifier,
+                        "0.4.0",
+                        path,
+                    )
+
+                    assert transaction.state == TransactionState.CONFIRMED
+                    assert path.read_bytes() == replacement
+
+                    print("PASS: Installation confirmed")
+
+                    recovered = recover_installation(identifier)
+                    assert recovered.state == TransactionState.CONFIRMED
+
+                    print("PASS: Confirmed installation preserved")
+
+                else:
+                    transaction = recover_installation(identifier)
+
+                    assert transaction.state == TransactionState.ROLLED_BACK
+                    assert path.read_bytes() == original
+
+                    print("PASS: Interrupted installation rolled back")
+
+                    recovered = recover_installation(identifier)
+                    assert recovered.state == TransactionState.ROLLED_BACK
+
+                    print("PASS: Repeated recovery is safe")
 
         with open_update_storage(updater_write_sharing=True) as (_, handles):
             loaded = load_transaction(handles["updater"], identifier)
@@ -164,6 +191,9 @@ def main() -> None:
 
     print("=== RECOVERY TEST ===")
     run_test(confirm=False)
+
+    print("=== ABORT TEST ===")
+    run_test(confirm=False, abort=True)
 
     print("PASS: All integration scenarios completed")
 
