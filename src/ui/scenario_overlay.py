@@ -5,6 +5,7 @@ from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import (
     QColor,
     QFont,
+    QFontMetrics,
     QImage,
     QPainter,
     QPainterPath,
@@ -455,20 +456,99 @@ class ScenarioOverlay(QWidget):
                 label,
             )
 
+    def _prepare_local_trajectory(self) -> list[tuple[int, int]]:
+        if self._scenario is None:
+            return []
+
+        return [
+            (round(local.x()), round(local.y()))
+            for local in map(self.local_point, self._scenario.trajectory)
+        ]
+
+    def _build_trajectory_index(
+        self, trajectory: list[tuple[int, int]]
+    ) -> TrajectoryIndex:
+        return TrajectoryIndex(trajectory)
+
+    def _prepare_group_labels(
+        self, group: ActionGroup, metrics: QFontMetrics
+    ) -> tuple[list[ActionRun], int, int]:
+        runs = compress_actions(group.actions)
+        labels = [
+            run.display_label()
+            if run.count == 1
+            else f"{run.number:02d}  {run.label} ×{run.count}/{run.count}"
+            for run in runs
+        ]
+
+        width = max(
+            160,
+            max(metrics.horizontalAdvance(text) for text in labels) + 48,
+        )
+        height = 34 + len(runs) * 24
+
+        return runs, width, height
+
+    def _place_group_label(
+        self,
+        anchor: tuple[int, int],
+        width: int,
+        height: int,
+        bounds: Rect,
+        occupied: OccupiedIndex,
+        trajectory_index: TrajectoryIndex,
+    ) -> Rect | None:
+        return place_label_avoiding_trajectory(
+            anchor, width, height, bounds, occupied, trajectory_index
+        )
+
+    def _paint_group(
+        self,
+        painter: QPainter,
+        group: ActionGroup,
+        anchor: tuple[int, int],
+        rect: Rect,
+        runs: list[ActionRun],
+    ) -> None:
+        painter.setPen(QPen(QColor("#94a3b8"), 1))
+        painter.drawLine(
+            QPointF(*anchor),
+            QPointF(
+                rect.x + rect.width / 2,
+                rect.y + rect.height / 2,
+            ),
+        )
+
+        painter.setBrush(QColor("#60a5fa"))
+        painter.drawEllipse(QPointF(*anchor), 4, 4)
+
+        painter.setPen(QPen(QColor("#475569"), 1))
+        painter.setBrush(QColor(23, 27, 34, 235))
+        painter.drawRoundedRect(
+            QRectF(rect.x, rect.y, rect.width, rect.height),
+            8,
+            8,
+        )
+
+        painter.setPen(QColor("#94a3b8"))
+        painter.drawText(
+            QPointF(rect.x + 12, rect.y + 20),
+            f"Группа {group.number:02d}",
+        )
+
+        for index, action in enumerate(runs):
+            y = rect.y + 30 + index * 24
+            self._rows.append((action, rect.x, y))
+            self._row_regions.append(
+                QRect(rect.x, y - 8, rect.width, 32)
+            )
+
     def _draw_groups(self, painter: QPainter) -> None:
         bounds = Rect(0, 0, self.width(), self.height())
         occupied = OccupiedIndex()
 
-        trajectory = (
-            [
-                (round(local.x()), round(local.y()))
-                for local in map(self.local_point, self._scenario.trajectory)
-            ]
-            if self._scenario is not None
-            else []
-        )
-
-        trajectory_index = TrajectoryIndex(trajectory)
+        trajectory = self._prepare_local_trajectory()
+        trajectory_index = self._build_trajectory_index(trajectory)
 
         metrics = painter.fontMetrics()
         hidden = 0
@@ -490,21 +570,9 @@ class ScenarioOverlay(QWidget):
                 if not (0 <= anchor[0] < self.width() and 0 <= anchor[1] < self.height()):
                     continue
 
-            runs = compress_actions(group.actions)
-            labels = [
-                run.display_label()
-                if run.count == 1
-                else f"{run.number:02d}  {run.label} ×{run.count}/{run.count}"
-                for run in runs
-            ]
+            runs, width, height = self._prepare_group_labels(group, metrics)
 
-            width = max(
-                160,
-                max(metrics.horizontalAdvance(text) for text in labels) + 48,
-            )
-            height = 34 + len(runs) * 24
-
-            rect = place_label_avoiding_trajectory(
+            rect = self._place_group_label(
                 anchor, width, height, bounds, occupied, trajectory_index
             )
 
@@ -514,38 +582,7 @@ class ScenarioOverlay(QWidget):
 
             occupied.append(rect)
 
-            painter.setPen(QPen(QColor("#94a3b8"), 1))
-            painter.drawLine(
-                QPointF(*anchor),
-                QPointF(
-                    rect.x + rect.width / 2,
-                    rect.y + rect.height / 2,
-                ),
-            )
-
-            painter.setBrush(QColor("#60a5fa"))
-            painter.drawEllipse(QPointF(*anchor), 4, 4)
-
-            painter.setPen(QPen(QColor("#475569"), 1))
-            painter.setBrush(QColor(23, 27, 34, 235))
-            painter.drawRoundedRect(
-                QRectF(rect.x, rect.y, rect.width, rect.height),
-                8,
-                8,
-            )
-
-            painter.setPen(QColor("#94a3b8"))
-            painter.drawText(
-                QPointF(rect.x + 12, rect.y + 20),
-                f"Группа {group.number:02d}",
-            )
-
-            for index, action in enumerate(runs):
-                y = rect.y + 30 + index * 24
-                self._rows.append((action, rect.x, y))
-                self._row_regions.append(
-                    QRect(rect.x, y - 8, rect.width, 32)
-                )
+            self._paint_group(painter, group, anchor, rect, runs)
 
         if hidden:
             painter.setPen(QColor("#fbbf24"))

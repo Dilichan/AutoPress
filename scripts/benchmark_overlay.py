@@ -4,10 +4,13 @@ from time import monotonic, perf_counter_ns, sleep
 from typing import cast
 
 from PySide6.QtCore import QRect
-from PySide6.QtGui import QPainter, QPaintEvent
+from PySide6.QtGui import QFontMetrics, QPainter, QPaintEvent
 from PySide6.QtWidgets import QApplication
 
 from src.core.scenario import Scenario
+from src.core.scenario_geometry import OccupiedIndex, Rect, TrajectoryIndex
+from src.core.scenario_layout import ActionGroup
+from src.core.scenario_runs import ActionRun
 from src.ui.scenario_overlay import ScenarioOverlay
 
 
@@ -92,6 +95,62 @@ class MeasuredScenarioOverlay(ScenarioOverlay):
             super()._submit_trajectory(ratio)
         finally:
             self._record_operation("submit_trajectory", started)
+
+    def _prepare_local_trajectory(self) -> list[tuple[int, int]]:
+        started = perf_counter_ns()
+        try:
+            return super()._prepare_local_trajectory()
+        finally:
+            self._record_operation("prepare_local_trajectory", started)
+
+    def _build_trajectory_index(
+        self, trajectory: list[tuple[int, int]]
+    ) -> TrajectoryIndex:
+        started = perf_counter_ns()
+        try:
+            return super()._build_trajectory_index(trajectory)
+        finally:
+            self._record_operation("build_trajectory_index", started)
+
+    def _prepare_group_labels(
+        self, group: ActionGroup, metrics: QFontMetrics
+    ) -> tuple[list[ActionRun], int, int]:
+        started = perf_counter_ns()
+        try:
+            return super()._prepare_group_labels(group, metrics)
+        finally:
+            self._record_operation("prepare_group_labels", started)
+
+    def _place_group_label(
+        self,
+        anchor: tuple[int, int],
+        width: int,
+        height: int,
+        bounds: Rect,
+        occupied: OccupiedIndex,
+        trajectory_index: TrajectoryIndex,
+    ) -> Rect | None:
+        started = perf_counter_ns()
+        try:
+            return super()._place_group_label(
+                anchor, width, height, bounds, occupied, trajectory_index
+            )
+        finally:
+            self._record_operation("place_group_label", started)
+
+    def _paint_group(
+        self,
+        painter: QPainter,
+        group: ActionGroup,
+        anchor: tuple[int, int],
+        rect: Rect,
+        runs: list[ActionRun],
+    ) -> None:
+        started = perf_counter_ns()
+        try:
+            super()._paint_group(painter, group, anchor, rect, runs)
+        finally:
+            self._record_operation("paint_group", started)
 
     def _draw_groups(self, painter: QPainter) -> None:
         started = perf_counter_ns()
