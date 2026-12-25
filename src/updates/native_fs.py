@@ -319,23 +319,25 @@ def create_relative_file(
     return handle.value
 
 
-def open_relative_binary_file(parent_handle: int, name: str, *, existing: bool = False):
+def open_relative_binary_file(
+    parent_handle: int, name: str, *, existing: bool = False, read_only: bool = False
+):
     import msvcrt
     import os
 
-    handle = create_relative_file(parent_handle, name, existing=existing)
+    handle = create_relative_file(parent_handle, name, existing=existing, read_only=read_only)
 
     try:
         descriptor = msvcrt.open_osfhandle(
             handle,
-            os.O_RDWR | os.O_BINARY,
+            (os.O_RDONLY if read_only else os.O_RDWR) | os.O_BINARY,
         )
     except BaseException:
         close_native_handle(handle)
         raise
 
     try:
-        return os.fdopen(descriptor, "r+b" if existing else "w+b")
+        return os.fdopen(descriptor, "rb" if read_only else ("r+b" if existing else "w+b"))
     except BaseException:
         os.close(descriptor)
         raise
