@@ -1,4 +1,4 @@
-import msvcrt
+﻿import msvcrt
 import os
 from contextlib import nullcontext
 from pathlib import Path
@@ -53,7 +53,7 @@ def run_test(
     prefix = f"update-{uuid4().hex}"
     update_name = prefix + ".part"
 
-    original = Path("build/update-test/AutoPress-0.3.0.exe").read_bytes()
+    original = Path("build/recovery-test/AutoPress-0.3.0.exe").read_bytes()
     replacement = Path("dist/AutoPress.exe").read_bytes()
     data = Path("dist/update.json").read_bytes()
     signature = Path("dist/update.sig").read_bytes()
@@ -219,3 +219,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

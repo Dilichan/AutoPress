@@ -1,4 +1,4 @@
-import logging
+﻿import logging
 import sys
 from pathlib import Path
 
@@ -13,7 +13,7 @@ def recover_on_startup() -> bool:
     if not getattr(sys, "frozen", False):
         return False
 
-    with helper_mutex() as acquired:
+    with helper_mutex(timeout_ms=10000) as acquired:
         if not acquired:
             logger.info("Update helper is already active")
             return True
@@ -33,3 +33,4 @@ def recover_on_startup() -> bool:
 
     logger.info("Recovery helper approved; application will exit")
     return True
+
