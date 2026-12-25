@@ -114,7 +114,9 @@ def validate_component(name: str) -> str:
     return name
 
 
-def open_relative_directory(parent_handle: int, name: str) -> int:
+def open_relative_directory(
+    parent_handle: int, name: str, *, allow_write_sharing: bool = False
+) -> int:
     validate_component(name)
 
     if not parent_handle:
@@ -148,7 +150,7 @@ def open_relative_directory(parent_handle: int, name: str) -> int:
         ctypes.byref(io_status),
         None,
         0,
-        0x00000001,
+        0x00000003 if allow_write_sharing else 0x00000001,
         FILE_OPEN,
         FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT,
         None,
@@ -366,3 +368,68 @@ def mark_file_for_deletion(handle: int) -> None:
         ctypes.sizeof(information),
     ):
         raise ctypes.WinError(ctypes.get_last_error())
+
+
+class FileRenameInfo(ctypes.Structure):
+    _fields_ = [
+        ("ReplaceIfExists", ctypes.c_ubyte),
+        ("RootDirectory", wintypes.HANDLE),
+        ("FileNameLength", wintypes.DWORD),
+        ("FileName", wintypes.WCHAR * 1),
+    ]
+
+
+def rename_relative_file(
+    handle: int,
+    parent_handle: int,
+    name: str,
+    *,
+    replace: bool = False,
+) -> None:
+    validate_component(name)
+
+    if not handle or not parent_handle:
+        raise ValueError("Invalid rename handle")
+
+    encoded = name.encode("utf-16-le")
+    offset = FileRenameInfo.FileName.offset
+    size = max(
+        ctypes.sizeof(FileRenameInfo),
+        offset + len(encoded) + 2,
+    )
+
+    buffer = ctypes.create_string_buffer(size)
+    information = FileRenameInfo.from_buffer(buffer)
+
+    information.ReplaceIfExists = int(replace)
+    information.RootDirectory = parent_handle
+    information.FileNameLength = len(encoded)
+
+    ctypes.memmove(
+        ctypes.addressof(buffer) + offset,
+        encoded,
+        len(encoded),
+    )
+
+    io_status = IoStatusBlock()
+
+    status = NtSetInformationFile(
+        handle,
+        ctypes.byref(io_status),
+        ctypes.byref(buffer),
+        size,
+        10,
+    )
+
+    check_ntstatus(status)
+
+
+NtSetInformationFile = ntdll.NtSetInformationFile
+NtSetInformationFile.argtypes = [
+    wintypes.HANDLE,
+    ctypes.POINTER(IoStatusBlock),
+    ctypes.c_void_p,
+    wintypes.ULONG,
+    wintypes.ULONG,
+]
+NtSetInformationFile.restype = wintypes.LONG
