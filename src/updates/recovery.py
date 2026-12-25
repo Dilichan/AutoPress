@@ -4,10 +4,20 @@ import re
 from src.updates.lifecycle import discard_update
 from src.updates.mutex import update_mutex
 from src.updates.security import open_update_storage
+from src.updates.transaction import TransactionState
+from src.updates.transaction_journal import load_transaction
 
 logger = logging.getLogger("autopress.updates")
 
 STAGED_FILE = re.compile(r"(update-[0-9a-f]{32})\.(part|json|sig)")
+JOURNAL_FILE = re.compile(r"transaction-([0-9a-f]{32})\.json")
+
+TERMINAL_STATES = frozenset(
+    {
+        TransactionState.CONFIRMED,
+        TransactionState.ROLLED_BACK,
+    }
+)
 
 
 def recover_updates() -> int:
@@ -18,7 +28,29 @@ def recover_updates() -> int:
             logger.info("Update recovery skipped: lifecycle is busy")
             return 0
 
-        with open_update_storage() as (root, _):
+        with open_update_storage() as (root, handles):
+            retained: set[str] = set()
+
+            for entry in (root / "updater").iterdir():
+                match = JOURNAL_FILE.fullmatch(entry.name)
+
+                if match is None:
+                    continue
+
+                transaction = load_transaction(
+                    handles["updater"],
+                    match.group(1),
+                )
+
+                if transaction.state in TERMINAL_STATES:
+                    continue
+
+                if transaction.update_name is None:
+                    logger.warning("Legacy active transaction; cleanup skipped")
+                    return 0
+
+                retained.add(transaction.update_name)
+
             prefixes: set[str] = set()
 
             for entry in (root / "updates").iterdir():
@@ -28,8 +60,14 @@ def recover_updates() -> int:
                     prefixes.add(match.group(1))
 
             for prefix in sorted(prefixes):
+                name = prefix + ".part"
+
+                if name in retained:
+                    logger.info("Active update package retained: %s", name)
+                    continue
+
                 try:
-                    discard_update(prefix + ".part")
+                    discard_update(name)
                 except Exception:
                     logger.exception(
                         "Unable to recover staged update: %s",
