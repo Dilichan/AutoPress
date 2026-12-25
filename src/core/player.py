@@ -7,6 +7,7 @@ from src.backends.base import InputBackend
 from src.core.events import Macro
 from src.core.playback_diagnostics import compare_macros
 from src.core.playback_mode import PlaybackMode
+from src.core.playback_parameters import PlaybackParameters
 
 logger = logging.getLogger("autopress.playback")
 
@@ -74,6 +75,7 @@ class MacroPlayer:
         repeat: bool = False,
         cancel: Event | None = None,
         mode: PlaybackMode = PlaybackMode.EXACT,
+        parameters: PlaybackParameters | None = None,
     ) -> None:
         total = len(macro.events)
 

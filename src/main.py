@@ -11,6 +11,7 @@ from src.backends.hotkey_manager import HotkeyManager
 from src.core.controller import ApplicationController
 from src.core.hotkeys import HotkeyAction
 from src.core.playback_mode import PlaybackMode
+from src.core.playback_parameters import PlaybackParameters
 from src.core.runtime import (
     SingleInstance,
     application_root,
@@ -448,6 +449,10 @@ def main() -> int:
                     controller.start_playback(
                         repeat=settings.repeat_playback,
                         mode=mode,
+                        parameters=PlaybackParameters(
+                            position_px=settings.position_variation_px,
+                            time_percent=settings.time_variation_percent,
+                        ),
                     )
                     emergency.start()
                     refresh_scenario()

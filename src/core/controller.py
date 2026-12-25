@@ -11,6 +11,7 @@ from src.core.event_filter import (
 )
 from src.core.events import Macro
 from src.core.playback_mode import PlaybackMode
+from src.core.playback_parameters import PlaybackParameters
 from src.core.player import MacroPlayer
 from src.core.recorder import MacroRecorder
 from src.core.state import AppState, StateMachine
@@ -100,6 +101,7 @@ class ApplicationController:
         self,
         repeat: bool = True,
         mode: PlaybackMode = PlaybackMode.EXACT,
+        parameters: PlaybackParameters | None = None,
     ) -> None:
         if self.selected_macro is None:
             raise RuntimeError("No macro selected")
@@ -129,6 +131,7 @@ class ApplicationController:
                     repeat=repeat,
                     cancel=self._cancel,
                     mode=mode,
+                    parameters=parameters,
                 )
             except Exception as error:
                 self.last_error = error
