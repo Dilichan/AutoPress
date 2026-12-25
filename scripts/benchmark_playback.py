@@ -58,6 +58,10 @@ def benchmark_playback(
     original_snapshot = original.model_dump_json()
     fingerprints: set[str] = set()
     cycles: list[dict[str, object]] = []
+    cycle_clock: list[tuple[int, int]] = []
+
+    def record_cycle_timing(preparation_started: int, timeline_started: int) -> None:
+        cycle_clock.append((preparation_started, timeline_started))
 
     before = memory_mb()
     started = perf_counter()
@@ -66,10 +70,12 @@ def benchmark_playback(
     for cycle in range(rebuilds):
         seed = None if exact else rng.getrandbits(128)
         backend = MeasuredInputBackend(bounds)
+        cycle_clock.clear()
 
         player = MacroPlayer(
             backend,
             high_resolution=high_resolution,
+            on_cycle_timing=record_cycle_timing,
             seed_source=(
                 None if seed is None
                 else partial(int, seed)
@@ -122,6 +128,8 @@ def benchmark_playback(
             backend.release_offsets == [len(actual.events)],
             "Incorrect release boundary",
         )
+        require(len(cycle_clock) == 1, "Expected one playback timeline")
+        (preparation_started, timeline_started), = cycle_clock
 
         if exact:
             require(actual == original, "Exact mode changed macro")
@@ -177,10 +185,15 @@ def benchmark_playback(
             "fingerprint": fingerprint,
             "playback_seconds": round(playback_elapsed, 6),
             "execution_seconds": round(execution_elapsed, 6),
+            "preparation_seconds": round((timeline_started - preparation_started) / 1e9, 6),
+            "time_to_release_seconds": round(
+                (backend.release_timestamps_ns[0] - timeline_started) / 1e9, 6
+            ),
             "planned_duration_seconds": actual.duration,
             "timing": analyze_timing(
                 backend.events,
                 backend.timestamps_ns,
+                cycle_started_ns=timeline_started,
             ),
             "visualization": combined_metrics or None,
             "delay_correlation": correlation,

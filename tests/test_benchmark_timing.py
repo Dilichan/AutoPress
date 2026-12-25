@@ -52,6 +52,23 @@ def test_empty_timing() -> None:
     assert result["drift_ms"] is None
 
 
+def test_absolute_timing_includes_first_event_delay() -> None:
+    events = [MouseMoveEvent(time=i * 0.01, x=i, y=i) for i in range(3)]
+    result = analyze_timing(
+        events, [1_008_000_000, 1_014_000_000, 1_023_000_000],
+        cycle_started_ns=1_000_000_000,
+    )
+
+    absolute = result["absolute_timeline_error"]
+    relative = result["relative_timeline_error"]
+    assert isinstance(absolute, dict)
+    assert isinstance(relative, dict)
+    assert absolute["p50_ms"] == 4
+    assert absolute["max_ms"] == 8
+    assert relative["max_ms"] == 5
+    assert result["drift_ms"] == -5
+
+
 def test_invalid_timestamp_count() -> None:
     with pytest.raises(ValueError):
         analyze_timing([], [0])

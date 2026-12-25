@@ -28,6 +28,8 @@ def timing_statistics(
 def analyze_timing(
     events: Sequence[InputEvent],
     timestamps_ns: Sequence[int],
+    *,
+    cycle_started_ns: int | None = None,
 ) -> dict[str, object]:
     if len(events) != len(timestamps_ns):
         raise ValueError("Event and timestamp counts differ")
@@ -38,8 +40,16 @@ def analyze_timing(
     ):
         raise ValueError("Timestamps are not monotonic")
 
+    timing: dict[str, object] = {}
+    if cycle_started_ns is not None:
+        timing["absolute_timeline_error"] = timing_statistics([
+            (actual - cycle_started_ns - round(event.time * 1e9)) / 1e6
+            for event, actual in zip(events, timestamps_ns, strict=True)
+        ])
+
     if len(events) < 2:
         return {
+            **timing,
             "events": len(events),
             "interval_error": {},
             "relative_timeline_error": {},
@@ -83,6 +93,7 @@ def analyze_timing(
     ) / 1_000_000_000
 
     return {
+        **timing,
         "events": len(events),
         "interval_error": timing_statistics(interval_errors),
         "relative_timeline_error": timing_statistics(

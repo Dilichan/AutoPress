@@ -33,10 +33,12 @@ class MacroPlayer:
         *,
         seed_source: Callable[[], int] | None = None,
         high_resolution: bool = True,
+        on_cycle_timing: Callable[[int, int], None] | None = None,
     ) -> None:
         self.backend = backend
         self._seed_source = seed_source
         self._high_resolution = high_resolution
+        self._on_cycle_timing = on_cycle_timing
         self.scheduler_initial: str | None = None
         self.scheduler_final: str | None = None
         self._stop: Event = PlaybackCancellation()
@@ -120,8 +122,10 @@ class MacroPlayer:
             logger.info("Playback scheduler=%s", scheduler.backend)
 
             cycle = 0
+            on_cycle_timing = self._on_cycle_timing
 
             while not self._stop.is_set():
+                preparation_started = perf_counter_ns() if on_cycle_timing is not None else 0
                 cycle += 1
                 cycle_macro = macro
                 bounds = None
@@ -165,6 +169,8 @@ class MacroPlayer:
                 )
 
                 started = perf_counter_ns()
+                if on_cycle_timing is not None:
+                    on_cycle_timing(preparation_started, started)
 
                 for index, event in enumerate(cycle_macro.events):
                     deadline = started + round(event.time * 1e9)
