@@ -3,7 +3,7 @@ import re
 
 from src.updates.lifecycle import discard_update
 from src.updates.mutex import update_mutex
-from src.updates.security import open_update_storage
+from src.updates.security import UpdateSecurityError, open_update_storage
 from src.updates.transaction import TransactionState
 from src.updates.transaction_journal import load_transaction
 
@@ -79,3 +79,28 @@ def recover_updates() -> int:
     logger.info("Update recovery completed: %d groups", removed)
 
     return removed
+
+
+def ensure_no_pending_installations() -> None:
+    with update_mutex() as acquired:
+        if not acquired:
+            raise UpdateSecurityError("Update lifecycle is busy")
+
+        with open_update_storage() as (root, handles):
+            for entry in (root / "updater").iterdir():
+                match = JOURNAL_FILE.fullmatch(entry.name)
+
+                if match is None:
+                    continue
+
+                transaction = load_transaction(
+                    handles["updater"],
+                    match.group(1),
+                )
+
+                if transaction.state not in TERMINAL_STATES:
+                    raise UpdateSecurityError(
+                        f"Unfinished update transaction: "
+                        f"{transaction.transaction_id} "
+                        f"({transaction.state.value})"
+                    )

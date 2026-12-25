@@ -5,6 +5,7 @@ from src.updates import session
 
 
 def prepare_session(monkeypatch, acquired=True, recovery_error=False):
+    monkeypatch.setattr("src.updates.session.ensure_no_pending_installations", lambda: None)
     events = []
 
     @contextmanager
@@ -67,3 +68,18 @@ def test_session_start_is_idempotent(monkeypatch):
     instance.close()
 
     assert events == ["acquire", "release"]
+
+
+def test_session_rejects_pending_installation(monkeypatch):
+    instance, events, recovery = prepare_session(monkeypatch)
+
+    def reject_pending():
+        raise RuntimeError("Unfinished update transaction")
+
+    monkeypatch.setattr(
+        "src.updates.session.ensure_no_pending_installations",
+        reject_pending,
+    )
+
+    assert not instance.start()
+    assert not instance.active

@@ -2,7 +2,7 @@ import logging
 from contextlib import ExitStack
 
 from src.updates.mutex import update_mutex
-from src.updates.recovery import recover_updates
+from src.updates.recovery import ensure_no_pending_installations, recover_updates
 
 logger = logging.getLogger("autopress.updates")
 
@@ -25,6 +25,7 @@ class UpdateSession:
                 return False
 
             recover_updates()
+            ensure_no_pending_installations()
 
             self.active = True
             logger.info("Update lifecycle acquired")
