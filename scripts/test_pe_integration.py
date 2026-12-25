@@ -25,7 +25,7 @@ from src.updates.security import (
     validate_file_handle,
 )
 from src.updates.transaction import TransactionState
-from src.updates.transaction_journal import journal_name, load_transaction
+from src.updates.transaction_journal import journal_name, load_transaction, save_transaction
 
 
 def write_file(parent: int, name: str, content: bytes) -> None:
@@ -43,7 +43,9 @@ def remove_file(parent: int, name: str) -> None:
         mark_file_for_deletion(handle)
 
 
-def run_test(*, confirm: bool, abort: bool = False) -> None:
+def run_test(
+    *, confirm: bool, abort: bool = False, interrupted: TransactionState | None = None
+) -> None:
     directory = Path("C:/Program Files") / f"AutoPress-Test-{uuid4().hex}"
     path = directory / "AutoPress.exe"
 
@@ -91,7 +93,17 @@ def run_test(*, confirm: bool, abort: bool = False) -> None:
 
             print("PASS: Signed transaction prepared")
 
-            if abort:
+            if interrupted == TransactionState.REPLACING:
+                transaction = transaction.model_copy(update={"state": TransactionState.REPLACING})
+                with open_update_storage(updater_write_sharing=True) as (_, handles):
+                    save_transaction(handles["updater"], transaction, replace=True)
+
+                transaction = recover_installation(identifier)
+                assert transaction.state == TransactionState.ROLLED_BACK
+                assert path.read_bytes() == original
+                print("PASS: Interrupted replacement recovered")
+
+            elif abort:
                 assert recover_prepared_installations() >= 1
                 transaction = recover_installation(identifier)
 
@@ -121,6 +133,13 @@ def run_test(*, confirm: bool, abort: bool = False) -> None:
                 assert path.read_bytes() == replacement
 
                 print("PASS: Verified atomic replacement")
+
+                if interrupted == TransactionState.ROLLING_BACK:
+                    transaction = transaction.model_copy(
+                        update={"state": TransactionState.ROLLING_BACK}
+                    )
+                    with open_update_storage(updater_write_sharing=True) as (_, handles):
+                        save_transaction(handles["updater"], transaction, replace=True)
 
                 if confirm:
                     transaction = confirm_installation(
@@ -182,6 +201,12 @@ def main() -> None:
 
     print("=== ABORT TEST ===")
     run_test(confirm=False, abort=True)
+
+    print("=== INTERRUPTED REPLACEMENT TEST ===")
+    run_test(confirm=False, interrupted=TransactionState.REPLACING)
+
+    print("=== INTERRUPTED ROLLBACK TEST ===")
+    run_test(confirm=False, interrupted=TransactionState.ROLLING_BACK)
 
     print("PASS: All integration scenarios completed")
 
