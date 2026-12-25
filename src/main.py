@@ -353,7 +353,9 @@ def main() -> int:
     def handle_hotkey(action: HotkeyAction) -> None:
         try:
             if settings_dialog is not None:
-                if action == HotkeyAction.EMERGENCY_STOP:
+                if action == HotkeyAction.OVERLAY_SETTINGS:
+                    settings_dialog.reject()
+                elif action == HotkeyAction.EMERGENCY_STOP:
                     settings_dialog.reject()
                     emergency_stop()
                 elif action == HotkeyAction.EXIT:

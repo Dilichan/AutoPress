@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 
 from src.storage.settings import AppSettings
 from src.ui.value_slider import ValueSlider
+from src.version import APP_VERSION
 
 
 class SettingsDialog(QDialog):
@@ -21,7 +22,7 @@ class SettingsDialog(QDialog):
     def __init__(self, settings: AppSettings) -> None:
         super().__init__()
 
-        self.setWindowTitle("AutoPress | Настройки")
+        self.setWindowTitle(f"AutoPress {APP_VERSION} | Настройки")
         self.setMinimumWidth(460)
         self.setStyleSheet("""
             QDialog {
