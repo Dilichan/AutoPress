@@ -52,6 +52,8 @@ See LICENSE, THIRD_PARTY_NOTICES.md and licenses/.
 
 ## Verification status
 
-These rebuilding instructions require validation before
-official binary distribution.
+Independent packaging from a clean Git worktree was successfully tested on Windows on 2026-12-25 without the private signing key.
+
+Rebuilding with modified LGPL libraries remains unverified.
+
 
