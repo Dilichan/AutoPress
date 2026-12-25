@@ -1,6 +1,6 @@
 from dataclasses import asdict
 from threading import Thread
-from time import perf_counter, sleep
+from time import perf_counter, perf_counter_ns, sleep
 
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
@@ -12,13 +12,38 @@ from src.core.monitor_geometry import MonitorGeometry
 from src.core.playback_cancellation import PlaybackCancellation
 from src.core.playback_mode import PlaybackMode
 from src.core.playback_parameters import PlaybackParameters
-from src.core.player import MacroPlayer
+from src.core.player import MacroPlayer, PlaybackProgress
 from src.rendering.manager import RenderMode
 from src.rendering.multi_dispatcher import MultiRenderDispatcher
 from src.ui.playback_visualization_sync import (
     PLAYBACK_POLL_INTERVAL_MS,
     PlaybackVisualizationSync,
 )
+
+
+class MeasuredVisualizationSync(PlaybackVisualizationSync):
+    def __init__(self, overlay: MeasuredScenarioOverlay) -> None:
+        super().__init__(overlay)
+        self.overlay = overlay
+
+    def refresh(self, macro: Macro, progress: int = -1) -> None:
+        started = perf_counter_ns()
+        try:
+            super().refresh(macro, progress)
+        finally:
+            self.overlay._record_operation("sync_refresh", started)
+
+    def update(
+        self,
+        original: Macro,
+        cycle_macro: Macro | None,
+        snapshot: PlaybackProgress,
+    ) -> None:
+        started = perf_counter_ns()
+        try:
+            super().update(original, cycle_macro, snapshot)
+        finally:
+            self.overlay._record_operation("sync_update", started)
 
 
 class CombinedPlayback:
@@ -40,7 +65,7 @@ class CombinedPlayback:
             )
         )
         self.overlay.attach_dispatcher(self.dispatcher)
-        self.sync = PlaybackVisualizationSync(self.overlay)
+        self.sync = MeasuredVisualizationSync(self.overlay)
 
     def run(
         self,
@@ -79,6 +104,7 @@ class CombinedPlayback:
             nonlocal polls, live_polls
 
             started = perf_counter()
+            started_ns = perf_counter_ns()
 
             try:
                 actual, progress = player.cycle_snapshot()
@@ -93,6 +119,7 @@ class CombinedPlayback:
                 cancel.set()
 
             finally:
+                self.overlay._record_operation("gui_poll", started_ns)
                 poll_times.append(
                     (perf_counter() - started) * 1000
                 )
@@ -182,6 +209,10 @@ class CombinedPlayback:
                 "live_polls": live_polls,
                 "poll_times_ms": poll_times,
                 "final_progress": progress.event_index,
+                "operation_samples": [
+                    asdict(sample)
+                    for sample in self.overlay.operation_samples
+                ],
                 "paint_samples": [
                     asdict(sample)
                     for sample in self.overlay.paint_samples

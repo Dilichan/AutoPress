@@ -3,8 +3,10 @@ from functools import partial
 from hashlib import sha256
 from random import Random
 from time import perf_counter, process_time
+from typing import cast
 
 from scripts.benchmark_combined import CombinedPlayback
+from scripts.benchmark_correlation import correlate_delays
 from scripts.benchmark_input import MeasuredInputBackend
 from scripts.benchmark_scenario import (
     FINGERPRINT_VERSION,
@@ -153,6 +155,17 @@ def benchmark_playback(
             bounds=None if exact else bounds,
         )
 
+        operations = cast(
+            list[dict[str, object]],
+            combined_metrics.get("operation_samples", []),
+        )
+
+        correlation = correlate_delays(
+            backend.events,
+            backend.timestamps_ns,
+            operations,
+        )
+
         cycles.append({
             "cycle": cycle + 1,
             "scheduler_initial": player.scheduler_initial,
@@ -170,6 +183,7 @@ def benchmark_playback(
                 backend.timestamps_ns,
             ),
             "visualization": combined_metrics or None,
+            "delay_correlation": correlation,
             "released_keys": backend.released_keys,
             "released_buttons": backend.released_buttons,
             "memory": memory_mb(),

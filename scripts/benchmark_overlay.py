@@ -4,11 +4,19 @@ from time import monotonic, perf_counter_ns, sleep
 from typing import cast
 
 from PySide6.QtCore import QRect
-from PySide6.QtGui import QPaintEvent
+from PySide6.QtGui import QPainter, QPaintEvent
 from PySide6.QtWidgets import QApplication
 
 from src.core.scenario import Scenario
 from src.ui.scenario_overlay import ScenarioOverlay
+
+
+@dataclass(frozen=True, slots=True)
+class OperationSample:
+    operation: str
+    started_ns: int
+    finished_ns: int
+    generation: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,10 +43,76 @@ class MeasuredScenarioOverlay(ScenarioOverlay):
         self.paint_samples: list[PaintSample] = []
         self.delivery_samples: list[DeliverySample] = []
         self.scenario_generation = 0
+        self.operation_samples: list[OperationSample] = []
 
     def set_scenario(self, scenario: Scenario) -> None:
         self.scenario_generation += 1
-        super().set_scenario(scenario)
+        started = perf_counter_ns()
+        try:
+            super().set_scenario(scenario)
+        finally:
+            self._record_operation("set_scenario", started)
+
+    def set_progress(self, event_index: int) -> None:
+        started = perf_counter_ns()
+        try:
+            super().set_progress(event_index)
+        finally:
+            self._record_operation("set_progress", started)
+
+    def _record_operation(
+        self, operation: str, started: int
+    ) -> None:
+        self.operation_samples.append(
+            OperationSample(
+                operation,
+                started,
+                perf_counter_ns(),
+                self.scenario_generation,
+            )
+        )
+
+    def _ensure_cache(self) -> None:
+        started = perf_counter_ns()
+        try:
+            super()._ensure_cache()
+        finally:
+            self._record_operation("ensure_cache", started)
+
+    def _rebuild_groups(self) -> None:
+        started = perf_counter_ns()
+        try:
+            super()._rebuild_groups()
+        finally:
+            self._record_operation("rebuild_groups", started)
+
+    def _submit_trajectory(self, ratio: float) -> None:
+        started = perf_counter_ns()
+        try:
+            super()._submit_trajectory(ratio)
+        finally:
+            self._record_operation("submit_trajectory", started)
+
+    def _draw_groups(self, painter: QPainter) -> None:
+        started = perf_counter_ns()
+        try:
+            super()._draw_groups(painter)
+        finally:
+            self._record_operation("draw_groups", started)
+
+    def _draw_markers(self, painter: QPainter) -> None:
+        started = perf_counter_ns()
+        try:
+            super()._draw_markers(painter)
+        finally:
+            self._record_operation("draw_markers", started)
+
+    def _draw_progress(self, painter: QPainter) -> None:
+        started = perf_counter_ns()
+        try:
+            super()._draw_progress(painter)
+        finally:
+            self._record_operation("draw_progress", started)
 
     def has_current_frame(self) -> bool:
         return (
@@ -62,6 +136,7 @@ class MeasuredScenarioOverlay(ScenarioOverlay):
         started = perf_counter_ns()
 
         super().paintEvent(event)
+        self._record_operation("paint_event", started)
 
         elapsed = (perf_counter_ns() - started) / 1e6
 
@@ -83,6 +158,7 @@ class MeasuredScenarioOverlay(ScenarioOverlay):
         started = perf_counter_ns()
 
         super()._poll_trajectory()
+        self._record_operation("poll_trajectory", started)
 
         elapsed = (perf_counter_ns() - started) / 1e6
 
@@ -98,6 +174,7 @@ class MeasuredScenarioOverlay(ScenarioOverlay):
     def reset_measurements(self) -> None:
         self.paint_samples.clear()
         self.delivery_samples.clear()
+        self.operation_samples.clear()
 
 
 def wait_for_rendered_frame(
