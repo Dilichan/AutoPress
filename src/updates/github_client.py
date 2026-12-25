@@ -1,0 +1,103 @@
+import json
+from urllib.error import HTTPError
+from urllib.parse import quote
+from urllib.request import Request, urlopen
+
+from src.updates.models import ReleaseAsset, ReleaseInfo
+from src.updates.versioning import is_newer, parse_version
+
+REPOSITORY = "Dilichan/AutoPress"
+API_URL = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
+DOWNLOAD_URL = f"https://github.com/{REPOSITORY}/releases/download"
+
+TIMEOUT = 10
+MAX_RESPONSE_SIZE = 2 * 1024 * 1024
+MAX_EXECUTABLE_SIZE = 200 * 1024 * 1024
+
+
+def parse_release(
+    payload: dict,
+    current_version: str,
+) -> ReleaseInfo | None:
+    if payload.get("draft") is not False:
+        return None
+
+    if payload.get("prerelease") is not False:
+        return None
+
+    tag = payload["tag_name"]
+
+    if not isinstance(tag, str):
+        raise ValueError("Invalid release tag")
+
+    version = ".".join(str(part) for part in parse_version(tag))
+
+    if not is_newer(version, current_version):
+        return None
+
+    assets: dict[str, ReleaseAsset] = {}
+
+    for item in payload["assets"]:
+        name = item["name"]
+
+        if name not in ("AutoPress.exe", "update.json", "update.sig"):
+            continue
+
+        if name in assets:
+            raise ValueError("Duplicate release asset")
+
+        url = item["browser_download_url"]
+        size = item["size"]
+
+        expected_url = f"{DOWNLOAD_URL}/{quote(tag, safe='')}/{name}"
+
+        if url != expected_url:
+            raise ValueError("Unexpected download URL")
+
+        limit = MAX_EXECUTABLE_SIZE if name == "AutoPress.exe" else 64 * 1024
+
+        if type(size) is not int or not 0 < size <= limit:
+            raise ValueError("Invalid asset size")
+
+        assets[name] = ReleaseAsset(name, url, size)
+
+    if not all(name in assets for name in ("AutoPress.exe", "update.json", "update.sig")):
+        return None
+
+    return ReleaseInfo(
+        version=version,
+        title=str(payload.get("name") or version),
+        notes=str(payload.get("body") or ""),
+        executable=assets["AutoPress.exe"],
+        manifest=assets["update.json"],
+        signature=assets["update.sig"],
+    )
+
+
+class GitHubClient:
+    def check(self, current_version: str) -> ReleaseInfo | None:
+        request = Request(
+            API_URL,
+            headers={
+                "Accept": "application/vnd.github+json",
+                "User-Agent": f"AutoPress/{current_version}",
+            },
+        )
+
+        try:
+            with urlopen(request, timeout=TIMEOUT) as response:
+                data = response.read(MAX_RESPONSE_SIZE + 1)
+        except HTTPError as error:
+            if error.code == 404:
+                return None
+            raise
+
+        if len(data) > MAX_RESPONSE_SIZE:
+            raise ValueError("GitHub response is too large")
+
+        payload = json.loads(data)
+
+        if not isinstance(payload, dict):
+            raise ValueError("Invalid GitHub response")
+
+        return parse_release(payload, current_version)
