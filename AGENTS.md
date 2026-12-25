@@ -28,7 +28,6 @@
 - Use RustDesk only as a technical reference for reliability.
 - Review third-party licenses before reusing code.
 - Do not modify Windows security settings.
-- Do not implement detection evasion.
 - Do not introduce kernel drivers without explicit approval.
 - Run tests and lint checks before committing.
 
