@@ -130,7 +130,8 @@ def test_chain_releases_handles_in_reverse_order() -> None:
     assert not chain._handles
 
 
-def test_ensure_relative_directory_creates(monkeypatch) -> None:
+@pytest.mark.parametrize("allow_write_sharing", [False, True])
+def test_ensure_relative_directory_creates(monkeypatch, allow_write_sharing: bool) -> None:
     from unittest.mock import Mock
 
     from src.updates import native_fs, security
@@ -142,14 +143,22 @@ def test_ensure_relative_directory_creates(monkeypatch) -> None:
     monkeypatch.setattr(native_fs, "create_relative_directory", create)
     monkeypatch.setattr(security, "validate_directory_handle", validate)
 
-    assert security.ensure_relative_directory(100, "updates") == 123
+    assert (
+        security.ensure_relative_directory(100, "updates", allow_write_sharing=allow_write_sharing)
+        == 123
+    )
 
-    create.assert_called_once_with(100, "updates", security.SECURITY_SDDL)
+    create.assert_called_once_with(
+        100, "updates", security.SECURITY_SDDL, allow_write_sharing=allow_write_sharing
+    )
     validate.assert_called_once_with(123)
 
 
 @pytest.mark.parametrize("error_code", [80, 183])
-def test_ensure_relative_directory_existing(monkeypatch, error_code: int) -> None:
+@pytest.mark.parametrize("allow_write_sharing", [False, True])
+def test_ensure_relative_directory_existing(
+    monkeypatch, error_code: int, allow_write_sharing: bool
+) -> None:
     import ctypes
     from unittest.mock import Mock
 
@@ -164,9 +173,12 @@ def test_ensure_relative_directory_existing(monkeypatch, error_code: int) -> Non
     monkeypatch.setattr(native_fs, "open_relative_directory", open_directory)
     monkeypatch.setattr(security, "validate_directory_handle", validate)
 
-    assert security.ensure_relative_directory(100, "updates") == 123
+    assert (
+        security.ensure_relative_directory(100, "updates", allow_write_sharing=allow_write_sharing)
+        == 123
+    )
 
-    open_directory.assert_called_once_with(100, "updates")
+    open_directory.assert_called_once_with(100, "updates", allow_write_sharing=allow_write_sharing)
     validate.assert_called_once_with(123)
 
 

@@ -385,7 +385,9 @@ def validate_directory_handle(
         validate_parent_descriptor(descriptor)
 
 
-def ensure_relative_directory(parent_handle: int, name: str) -> int:
+def ensure_relative_directory(
+    parent_handle: int, name: str, *, allow_write_sharing: bool = False
+) -> int:
     from src.updates.native_fs import (
         close_native_handle,
         create_relative_directory,
@@ -399,12 +401,15 @@ def ensure_relative_directory(parent_handle: int, name: str) -> int:
             parent_handle,
             name,
             SECURITY_SDDL,
+            allow_write_sharing=allow_write_sharing,
         )
     except OSError as error:
         if error.winerror not in (80, 183):
             raise
 
-        handle = open_relative_directory(parent_handle, name)
+        handle = open_relative_directory(
+            parent_handle, name, allow_write_sharing=allow_write_sharing
+        )
 
     try:
         validate_directory_handle(handle)
@@ -415,7 +420,7 @@ def ensure_relative_directory(parent_handle: int, name: str) -> int:
     return handle
 
 
-def open_update_storage():
+def open_update_storage(*, updater_write_sharing: bool = False):
     from contextlib import ExitStack, contextmanager
 
     import win32file
@@ -457,7 +462,9 @@ def open_update_storage():
             handles: dict[str, int] = {}
 
             for name in ("updates", "backup", "updater"):
-                handle = ensure_relative_directory(root, name)
+                handle = ensure_relative_directory(
+                    root, name, allow_write_sharing=updater_write_sharing and name == "updater"
+                )
                 stack.callback(close_native_handle, handle)
                 handles[name] = handle
 

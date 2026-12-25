@@ -194,6 +194,8 @@ def create_relative_directory(
     parent_handle: int,
     name: str,
     sddl: str,
+    *,
+    allow_write_sharing: bool = False,
 ) -> int:
     validate_component(name)
 
@@ -242,7 +244,7 @@ def create_relative_directory(
             ctypes.byref(io_status),
             None,
             0,
-            0x00000001,
+            0x00000003 if allow_write_sharing else 0x00000001,
             FILE_CREATE,
             FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT,
             None,
