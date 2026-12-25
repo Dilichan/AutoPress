@@ -18,6 +18,7 @@ from src.updates.native_fs import (
     open_relative_binary_file,
 )
 from src.updates.recovery import recover_prepared_installations
+from src.updates.recovery_detection import find_pending_recovery
 from src.updates.security import (
     UpdateSecurityError,
     create_secure_directory,
@@ -89,6 +90,7 @@ def run_test(
             assert transaction.schema_version == 3
             assert transaction.update_name == update_name
             assert transaction.state == TransactionState.PREPARED
+            assert find_pending_recovery(path) is None
             assert path.read_bytes() == original
 
             print("PASS: Signed transaction prepared")
@@ -130,6 +132,8 @@ def run_test(
                 transaction = replace_prepared_files(identifier)
 
                 assert transaction.state == TransactionState.REPLACED
+                assert find_pending_recovery(path) == transaction
+                print("PASS: Pending recovery detected")
                 assert path.read_bytes() == replacement
 
                 print("PASS: Verified atomic replacement")
@@ -171,7 +175,9 @@ def run_test(
 
                     print("PASS: Repeated recovery is safe")
 
+        assert find_pending_recovery(path) is None
         cleanup_installation(identifier)
+        assert find_pending_recovery(path) is None
         cleanup_installation(identifier)
         assert not (directory / staged_name(identifier)).exists()
         print("PASS: Repeated transaction cleanup is safe")

@@ -61,6 +61,23 @@ def main() -> int:
         logger.info("Process priority: ABOVE_NORMAL")
     except Exception:
         logger.exception("Failed to set process priority")
+    if getattr(sys, "frozen", False) and "--confirm-update" not in sys.argv[1:]:
+        from src.updates.startup_recovery import recover_on_startup
+
+        try:
+            if recover_on_startup():
+                instance.release()
+                return 0
+        except Exception:
+            logger.exception("Automatic startup recovery failed")
+            QMessageBox.warning(
+                None,
+                "AutoPress",
+                "Не удалось проверить или восстановить обновление. Подробности в журнале.",
+            )
+            instance.release()
+            return 2
+
     controller = ApplicationController(root / "recordings")
 
     settings_storage = SettingsStorage(root / "settings.json")

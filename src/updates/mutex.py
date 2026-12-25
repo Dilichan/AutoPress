@@ -6,6 +6,7 @@ import win32security
 from src.updates.security import UpdateSecurityError, require_elevation
 
 MUTEX_NAME = r"Global\AutoPress.UpdateLifecycle.v1"
+HELPER_MUTEX_NAME = r"Global\AutoPress.UpdateHelper.v1"
 MUTEX_SDDL = "O:BAG:BAD:P(A;;GA;;;SY)(A;;GA;;;BA)"
 
 
@@ -57,7 +58,7 @@ def validate_mutex_security(handle: int) -> None:
 
 
 @contextmanager
-def update_mutex(timeout_ms: int = 0):
+def _named_mutex(name: str, timeout_ms: int = 0):
     require_elevation()
 
     descriptor = win32security.ConvertStringSecurityDescriptorToSecurityDescriptor(
@@ -72,7 +73,7 @@ def update_mutex(timeout_ms: int = 0):
     handle = win32event.CreateMutex(
         attributes,
         False,
-        MUTEX_NAME,
+        name,
     )
 
     acquired = False
@@ -103,3 +104,11 @@ def update_mutex(timeout_ms: int = 0):
                 win32event.ReleaseMutex(int(handle))
         finally:
             handle.Close()
+
+
+def update_mutex(timeout_ms: int = 0):
+    return _named_mutex(MUTEX_NAME, timeout_ms)
+
+
+def helper_mutex(timeout_ms: int = 0):
+    return _named_mutex(HELPER_MUTEX_NAME, timeout_ms)
