@@ -3,6 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from src.updates.install_identity import InstallIdentity
 from src.updates.versioning import is_newer, parse_version
 
 
@@ -25,12 +26,14 @@ class TransactionFile(BaseModel):
 class InstallTransaction(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: Literal[1]
+    schema_version: Literal[2]
     transaction_id: str = Field(pattern=r"^[0-9a-f]{32}$")
     state: TransactionState
 
     current_version: str
     target_version: str
+
+    installation: InstallIdentity
 
     original: TransactionFile
     replacement: TransactionFile

@@ -2,6 +2,7 @@ from uuid import uuid4
 
 import pytest
 
+from src.updates.install_identity import InstallIdentity
 from src.updates.transaction import (
     InstallTransaction,
     TransactionFile,
@@ -13,11 +14,16 @@ from src.updates.transaction import (
 @pytest.fixture
 def transaction():
     return InstallTransaction(
-        schema_version=1,
+        schema_version=2,
         transaction_id=uuid4().hex,
         state=TransactionState.PREPARED,
         current_version="0.3.0",
         target_version="0.4.0",
+        installation=InstallIdentity(
+            install_path="C:/Program Files/AutoPress/AutoPress.exe",
+            volume_serial=123,
+            directory_file_id=456,
+        ),
         original=TransactionFile(size=100, sha256="a" * 64),
         replacement=TransactionFile(size=200, sha256="b" * 64),
     )
@@ -85,6 +91,22 @@ def test_reject_non_newer_version(transaction, version):
 def test_reject_identical_executable(transaction):
     data = transaction.model_dump()
     data["replacement"] = data["original"]
+
+    with pytest.raises(ValueError):
+        InstallTransaction.model_validate(data)
+
+
+def test_transaction_requires_installation(transaction):
+    data = transaction.model_dump()
+    del data["installation"]
+
+    with pytest.raises(ValueError):
+        InstallTransaction.model_validate(data)
+
+
+def test_transaction_rejects_legacy_schema(transaction):
+    data = transaction.model_dump()
+    data["schema_version"] = 1
 
     with pytest.raises(ValueError):
         InstallTransaction.model_validate(data)
