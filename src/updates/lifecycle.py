@@ -1,6 +1,6 @@
 import msvcrt
 import re
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 
 from src.updates.native_fs import (
     mark_file_for_deletion,
@@ -9,6 +9,7 @@ from src.updates.native_fs import (
 from src.updates.security import (
     UpdateSecurityError,
     open_update_storage,
+    validate_directory_handle,
     validate_file_handle,
 )
 from src.updates.verification import (
@@ -33,11 +34,20 @@ def open_verified_update(
     name: str,
     expected_version: str,
     current_version: str,
+    *,
+    parent_handle: int | None = None,
 ):
     prefix = validate_update_name(name)
 
-    with open_update_storage() as (_, handles):
+    storage = (
+        open_update_storage()
+        if parent_handle is None
+        else nullcontext((None, {"updates": parent_handle}))
+    )
+
+    with storage as (_, handles):
         parent = handles["updates"]
+        validate_directory_handle(parent, strict=True)
 
         with ExitStack() as stack:
 
@@ -78,6 +88,7 @@ def discard_update(name: str) -> None:
 
     with open_update_storage() as (_, handles):
         parent = handles["updates"]
+        validate_directory_handle(parent, strict=True)
 
         with ExitStack() as stack:
             opened: list[int] = []
