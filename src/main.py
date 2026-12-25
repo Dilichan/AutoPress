@@ -509,4 +509,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    from src.updates.helper_entry import dispatch_update_helper
+
+    helper_result = dispatch_update_helper(sys.argv[1:])
+    sys.exit(main() if helper_result is None else helper_result)
