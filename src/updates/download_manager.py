@@ -4,8 +4,9 @@ from pathlib import Path
 from queue import Empty, Queue
 from threading import Event, Lock, Thread
 
-from src.updates.downloader import DownloadCancelled, download_update
+from src.updates.downloader import DownloadCancelled
 from src.updates.models import ReleaseInfo
+from src.updates.secure_downloader import download_secure_update
 
 logger = logging.getLogger("autopress.updates")
 
@@ -61,10 +62,9 @@ class DownloadManager:
 
         def run() -> None:
             try:
-                path = download_update(
+                path = download_secure_update(
                     release,
                     self.current_version,
-                    self.directory,
                     self._cancel,
                     self._set_progress,
                 )

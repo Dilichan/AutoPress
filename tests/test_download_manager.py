@@ -41,7 +41,7 @@ def test_successful_download(tmp_path: Path, release):
     target = tmp_path / "AutoPress.exe"
 
     with patch(
-        "src.updates.download_manager.download_update",
+        "src.updates.download_manager.download_secure_update",
         return_value=target,
     ):
         assert manager.start(release)
@@ -56,12 +56,12 @@ def test_successful_download(tmp_path: Path, release):
 def test_download_progress(tmp_path: Path, release):
     manager = DownloadManager("0.3.0", tmp_path)
 
-    def download(release, version, directory, cancel, progress):
+    def download(release, version, cancel, progress):
         progress(512, 1024)
-        return directory / "AutoPress.exe"
+        return tmp_path / "AutoPress.exe"
 
     with patch(
-        "src.updates.download_manager.download_update",
+        "src.updates.download_manager.download_secure_update",
         side_effect=download,
     ):
         assert manager.start(release)
@@ -75,7 +75,7 @@ def test_download_error(tmp_path: Path, release):
     manager = DownloadManager("0.3.0", tmp_path)
 
     with patch(
-        "src.updates.download_manager.download_update",
+        "src.updates.download_manager.download_secure_update",
         side_effect=OSError("Network unavailable"),
     ):
         assert manager.start(release)
@@ -88,14 +88,14 @@ def test_download_error(tmp_path: Path, release):
 def test_cancel_download(tmp_path: Path, release):
     manager = DownloadManager("0.3.0", tmp_path)
 
-    def download(release, version, directory, cancel, progress):
+    def download(release, version, cancel, progress):
         if cancel.wait(2):
             raise DownloadCancelled("Cancelled")
 
         raise TimeoutError("Cancellation timeout")
 
     with patch(
-        "src.updates.download_manager.download_update",
+        "src.updates.download_manager.download_secure_update",
         side_effect=download,
     ):
         assert manager.start(release)
@@ -110,12 +110,12 @@ def test_duplicate_download(tmp_path: Path, release):
     manager = DownloadManager("0.3.0", tmp_path)
     gate = Event()
 
-    def download(release, version, directory, cancel, progress):
+    def download(release, version, cancel, progress):
         gate.wait(2)
-        return directory / "AutoPress.exe"
+        return tmp_path / "AutoPress.exe"
 
     with patch(
-        "src.updates.download_manager.download_update",
+        "src.updates.download_manager.download_secure_update",
         side_effect=download,
     ):
         try:
