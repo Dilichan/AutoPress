@@ -215,6 +215,15 @@ def main() -> int:
         library.raise_()
         library.activateWindow()
 
+    return_to_settings = False
+
+    def reopen_settings() -> None:
+        nonlocal return_to_settings
+
+        if return_to_settings and not shutting_down:
+            return_to_settings = False
+            open_settings()
+
     def finish_configuration(save: bool) -> None:
         controller.machine.transition(AppState.IDLE)
         overlay.set_state(AppState.IDLE)
@@ -222,7 +231,8 @@ def main() -> int:
         if save:
             settings_storage.save(settings)
 
-        QTimer.singleShot(0, open_settings)
+        if return_to_settings and not shutting_down:
+            QTimer.singleShot(0, reopen_settings)
 
     configurator = OverlayConfigurator(overlay, finish_configuration)
     overlay.key_handler = configurator.handle_key
@@ -230,6 +240,9 @@ def main() -> int:
     previous_state = controller.state
 
     def emergency_stop(source: str = "Hotkey or tray") -> None:
+        nonlocal return_to_settings
+        return_to_settings = False
+
         try:
             if settings_dialog is not None:
                 settings_dialog.reject()
@@ -252,7 +265,7 @@ def main() -> int:
     settings_dialog: SettingsDialog | None = None
 
     def open_settings() -> None:
-        nonlocal settings_dialog
+        nonlocal settings_dialog, return_to_settings
 
         if controller.state != AppState.IDLE:
             return
@@ -332,6 +345,7 @@ def main() -> int:
             tray.set_state(controller.state)
 
         if accepted and dialog.edit_position:
+            return_to_settings = True
             controller.machine.transition(AppState.CONFIGURING)
             overlay.set_state(AppState.CONFIGURING)
             configurator.start()
@@ -603,12 +617,13 @@ def main() -> int:
     shutting_down = False
 
     def shutdown() -> None:
-        nonlocal shutting_down
+        nonlocal shutting_down, return_to_settings
 
         if shutting_down:
             return
 
         shutting_down = True
+        return_to_settings = False
         logger.info("Application shutdown")
         timer.stop()
         update_timer.stop()
