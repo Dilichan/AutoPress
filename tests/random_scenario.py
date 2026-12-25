@@ -1,4 +1,5 @@
 from random import Random
+from secrets import randbits
 
 from src.core.events import (
     Macro,
@@ -61,3 +62,7 @@ def build_random_test_scenario(
     )
 
     return Macro.model_validate(data)
+
+
+def generate_test_seed() -> int:
+    return randbits(128)
