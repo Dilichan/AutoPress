@@ -1,8 +1,16 @@
+from dataclasses import dataclass
 from threading import Event, Lock
 from time import perf_counter, sleep
 
 from src.backends.base import InputBackend
 from src.core.events import Macro
+
+
+@dataclass(frozen=True, slots=True)
+class PlaybackProgress:
+    cycle: int = 0
+    event_index: int = -1
+    total_events: int = 0
 
 
 class MacroPlayer:
@@ -11,6 +19,12 @@ class MacroPlayer:
         self._stop = Event()
         self._lock = Lock()
         self._state_lock = Lock()
+        self._progress = PlaybackProgress()
+
+    @property
+    def progress(self) -> PlaybackProgress:
+        with self._state_lock:
+            return self._progress
 
     @property
     def is_playing(self) -> bool:
@@ -37,20 +51,30 @@ class MacroPlayer:
         repeat: bool = False,
         cancel: Event | None = None,
     ) -> None:
+        total = len(macro.events)
+
         with self._state_lock:
             if not self._lock.acquire(blocking=False):
                 raise RuntimeError("Playback is already running")
 
             self._stop = cancel if cancel is not None else Event()
+            self._progress = PlaybackProgress(total_events=total)
 
         try:
             if not macro.events:
                 return
 
+            cycle = 0
+
             while not self._stop.is_set():
+                cycle += 1
+
+                with self._state_lock:
+                    self._progress = PlaybackProgress(cycle, -1, total)
+
                 started = perf_counter()
 
-                for event in macro.events:
+                for index, event in enumerate(macro.events):
                     delay = max(
                         0.0,
                         started + event.time - perf_counter(),
@@ -60,6 +84,9 @@ class MacroPlayer:
                         return
 
                     self.backend.send(event)
+
+                    with self._state_lock:
+                        self._progress = PlaybackProgress(cycle, index, total)
 
                 remaining = max(
                     0.0,
@@ -80,4 +107,3 @@ class MacroPlayer:
             finally:
                 with self._state_lock:
                     self._lock.release()
-
