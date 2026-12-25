@@ -1,9 +1,10 @@
 import json
 from urllib.error import HTTPError
 from urllib.parse import quote
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
 from src.updates.models import ReleaseAsset, ReleaseInfo
+from src.updates.transport import open_request
 from src.updates.versioning import is_newer, parse_version
 
 REPOSITORY = "Dilichan/AutoPress"
@@ -59,6 +60,9 @@ def parse_release(
         if type(size) is not int or not 0 < size <= limit:
             raise ValueError("Invalid asset size")
 
+        if name == "update.sig" and size != 64:
+            raise ValueError("Invalid Ed25519 signature size")
+
         assets[name] = ReleaseAsset(name, url, size)
 
     if not all(name in assets for name in ("AutoPress.exe", "update.json", "update.sig")):
@@ -85,7 +89,7 @@ class GitHubClient:
         )
 
         try:
-            with urlopen(request, timeout=TIMEOUT) as response:
+            with open_request(request, timeout=TIMEOUT) as response:
                 data = response.read(MAX_RESPONSE_SIZE + 1)
         except HTTPError as error:
             if error.code == 404:

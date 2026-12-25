@@ -110,7 +110,7 @@ def test_client_success():
     response = BytesIO(json.dumps(make_release()).encode())
 
     with patch(
-        "src.updates.github_client.urlopen",
+        "src.updates.github_client.open_request",
         return_value=response,
     ):
         result = GitHubClient().check("0.3.0")
@@ -129,7 +129,7 @@ def test_client_no_releases():
     )
 
     with patch(
-        "src.updates.github_client.urlopen",
+        "src.updates.github_client.open_request",
         side_effect=error,
     ):
         assert GitHubClient().check("0.3.0") is None
@@ -146,7 +146,7 @@ def test_client_rate_limit():
 
     with (
         patch(
-            "src.updates.github_client.urlopen",
+            "src.updates.github_client.open_request",
             side_effect=error,
         ),
         pytest.raises(HTTPError),
@@ -157,9 +157,21 @@ def test_client_rate_limit():
 def test_client_invalid_json():
     with (
         patch(
-            "src.updates.github_client.urlopen",
+            "src.updates.github_client.open_request",
             return_value=BytesIO(b"invalid json"),
         ),
         pytest.raises(ValueError),
     ):
         GitHubClient().check("0.3.0")
+
+
+@pytest.mark.parametrize("size", [1, 63, 65, 1024])
+def test_invalid_signature_size(size):
+    payload = make_release()
+
+    for asset in payload["assets"]:
+        if asset["name"] == "update.sig":
+            asset["size"] = size
+
+    with pytest.raises(ValueError):
+        parse_release(payload, "0.3.0")
