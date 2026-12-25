@@ -130,8 +130,8 @@ def test_random_scenario_playback() -> None:
     import logging
 
     from src.core.player import MacroPlayer
-    from tests.mock_backend import MockBackend
     from src.core.variation_scenario import generate_variation_seed
+    from tests.mock_backend import MockBackend
 
     original = Macro(
         duration=0.02,
@@ -191,6 +191,9 @@ def test_variation_outside_screen_coordinates():
         for before, after in zip(
             original.events, scenario.events, strict=True
         ):
+            assert isinstance(before, MouseMoveEvent)
+            assert isinstance(after, MouseMoveEvent)
+
             base_x, base_y = bounds.clamp(before.x, before.y)
 
             assert bounds.contains(after.x, after.y)

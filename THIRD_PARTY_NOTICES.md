@@ -1,6 +1,6 @@
 ﻿# Third-party notices
 
-AutoPress 0.4.0
+AutoPress 0.5.0
 
 The original AutoPress source code is licensed under the MIT License.
 Third-party components retain their respective licenses.
@@ -46,9 +46,19 @@ Users retain the rights granted by the applicable LGPL license,
 including modification of covered libraries and reverse engineering
 for debugging such modifications.
 
-## Compliance status
+## Corresponding sources and rebuilding
 
-This notice is a preparation-stage document.
-Corresponding source archives, embedded third-party notices and
-verified rebuilding instructions must be completed before binary distribution.
+Corresponding third-party source archives are provided alongside
+official binary releases as AutoPress-0.5.0-third-party-sources.zip.
 
+Release files are available at:
+
+https://github.com/Dilichan/AutoPress/releases
+
+Build requirements and rebuilding instructions are documented in
+docs/REBUILDING.md and requirements-build.txt.
+
+Independent rebuilding with modified LGPL libraries remains unverified.
+
+No private release signing key is required to build or run
+a locally rebuilt executable.

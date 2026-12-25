@@ -6,7 +6,6 @@ from src.core.events import (
     MouseMoveEvent,
     MouseWheelEvent,
 )
-
 from src.core.screen_bounds import ScreenBounds
 
 POSITION_EVENTS = (MouseMoveEvent, MouseButtonEvent, MouseWheelEvent)
