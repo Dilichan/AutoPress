@@ -10,6 +10,7 @@ from src.backends.emergency import EmergencyMonitor
 from src.backends.hotkey_manager import HotkeyManager
 from src.core.controller import ApplicationController
 from src.core.hotkeys import HotkeyAction
+from src.core.playback_mode import PlaybackMode
 from src.core.runtime import (
     SingleInstance,
     application_root,
@@ -331,10 +332,18 @@ def main() -> int:
                     refresh_scenario()
                     logger.info("Saved: %s", path)
 
-            elif action == HotkeyAction.PLAY:
+            elif action in (HotkeyAction.PLAY, HotkeyAction.PLAY_EXACT):
                 if controller.state == AppState.IDLE:
                     restore_selection()
-                    controller.start_playback(repeat=settings.repeat_playback)
+                    mode = (
+                        PlaybackMode.EXACT
+                        if action == HotkeyAction.PLAY_EXACT
+                        else PlaybackMode.VARIATION
+                    )
+                    controller.start_playback(
+                        repeat=settings.repeat_playback,
+                        mode=mode,
+                    )
                     emergency.start()
                     refresh_scenario()
                 elif controller.state == AppState.PLAYING:
@@ -347,7 +356,10 @@ def main() -> int:
             elif action == HotkeyAction.HELP:
                 overlay.toggle_hints()
                 settings_storage.save(settings)
-                logger.info("Ctrl+X: Record | Ctrl+B: Play | F12 / Ctrl+Alt+Esc: Stop")
+                logger.info(
+                    "Ctrl+X: Record | Ctrl+B: Play | "
+                    "Ctrl+N: Exact | F12 / Ctrl+Alt+Esc: Stop"
+                )
 
         except Exception as error:
             logger.exception("Application error: %s", error)
@@ -379,6 +391,7 @@ def main() -> int:
         overlay.set_selected_macro(
             selected.stem if selected is not None and selected.is_file() else None
         )
+        overlay.playback_mode = controller.playback_mode
         overlay.set_state(current)
 
         if current != previous_state:

@@ -10,6 +10,7 @@ from src.core.event_filter import (
     remove_unmatched_releases,
 )
 from src.core.events import Macro
+from src.core.playback_mode import PlaybackMode
 from src.core.player import MacroPlayer
 from src.core.recorder import MacroRecorder
 from src.core.state import AppState, StateMachine
@@ -27,6 +28,7 @@ class ApplicationController:
         self.selected_macro: Path | None = None
         self.last_error: Exception | None = None
         self.playback_macro: Macro | None = None
+        self.playback_mode = PlaybackMode.EXACT
 
         self._worker: Thread | None = None
         self._cancel = Event()
@@ -91,7 +93,11 @@ class ApplicationController:
             remove_service_hotkeys(self.storage.load(self.selected_macro))
         )
 
-    def start_playback(self, repeat: bool = True) -> None:
+    def start_playback(
+        self,
+        repeat: bool = True,
+        mode: PlaybackMode = PlaybackMode.EXACT,
+    ) -> None:
         if self.selected_macro is None:
             raise RuntimeError("No macro selected")
 
@@ -107,6 +113,7 @@ class ApplicationController:
         self._cancel = Event()
         self.player.reset_progress()
         self.playback_macro = macro
+        self.playback_mode = mode
         self.machine.transition(AppState.PLAYING)
 
         def run() -> None:
@@ -118,6 +125,7 @@ class ApplicationController:
                     macro,
                     repeat=repeat,
                     cancel=self._cancel,
+                    mode=mode,
                 )
             except Exception as error:
                 self.last_error = error

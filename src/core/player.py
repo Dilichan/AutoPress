@@ -4,6 +4,7 @@ from time import perf_counter, sleep
 
 from src.backends.base import InputBackend
 from src.core.events import Macro
+from src.core.playback_mode import PlaybackMode
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +58,7 @@ class MacroPlayer:
         macro: Macro,
         repeat: bool = False,
         cancel: Event | None = None,
+        mode: PlaybackMode = PlaybackMode.EXACT,
     ) -> None:
         total = len(macro.events)
 

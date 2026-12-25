@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from src.core.playback_mode import PlaybackMode
 from src.core.state import AppState
 from src.storage.settings import OverlaySettings
 
@@ -22,6 +23,7 @@ class Overlay(QWidget):
         self.key_handler: Callable[[QKeyEvent], bool] | None = None
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._state = AppState.IDLE
+        self.playback_mode = PlaybackMode.EXACT
         self._started = monotonic()
 
         self.setWindowFlags(
@@ -162,8 +164,12 @@ class Overlay(QWidget):
             color = "#f87171"
 
         elif self._state == AppState.PLAYING:
-            title = f"PLAY   Воспроизведение   {timestamp}"
-            details = "Ctrl+B  Остановить\nF12  Аварийная остановка\nCtrl+Alt+V  Визуализация"
+            title = f"PLAY   {self.playback_mode.label}   {timestamp}"
+            details = (
+                "Ctrl+B / Ctrl+N  Остановить\n"
+                "F12  Аварийная остановка\n"
+                "Ctrl+Alt+V  Визуализация"
+            )
             color = "#4ade80"
 
         elif self._state == AppState.SELECTING_MACRO:
@@ -204,6 +210,7 @@ class Overlay(QWidget):
                 details = (
                     "Ctrl+X  Запись\n"
                     "Ctrl+B  Воспроизведение\n"
+                    "Ctrl+N  Точное воспроизведение\n"
                     "Ctrl+M  Библиотека макросов\n"
                     "Ctrl+Alt+O  Настройка оверлея\n"
                     "Ctrl+Alt+H  Скрыть оверлей\n"
