@@ -1,4 +1,4 @@
-﻿import platform
+import platform
 import sys
 from time import monotonic, sleep
 
@@ -125,14 +125,12 @@ def main() -> int:
         if save:
             settings_storage.save(settings)
 
-    configurator = OverlayConfigurator(
-        overlay, finish_configuration
-    )
+    configurator = OverlayConfigurator(overlay, finish_configuration)
     overlay.key_handler = configurator.handle_key
 
     previous_state = controller.state
 
-    def emergency_stop() -> None:
+    def emergency_stop(source: str = "Hotkey or tray") -> None:
         try:
             if library is not None:
                 library.reject()
@@ -140,11 +138,14 @@ def main() -> int:
             if configurator.active:
                 configurator.finish(False)
             controller.emergency_stop()
-            logger.info("Emergency stop requested")
+            logger.info("Emergency stop requested: %s", source)
         except Exception as error:
             logger.exception("Emergency error: %s", error)
 
-    emergency = EmergencyMonitor(emergency_stop)
+    emergency = EmergencyMonitor(
+        lambda: emergency_stop("F12"),
+        controller.request_playback_cancel,
+    )
 
     def handle_hotkey(action: HotkeyAction) -> None:
         try:
@@ -191,9 +192,7 @@ def main() -> int:
                     path = controller.stop_recording()
                     emergency.stop()
                     if path is not None:
-                        settings.selected_macro = (
-                            controller.storage.load(path).id
-                        )
+                        settings.selected_macro = controller.storage.load(path).id
                         settings_storage.save(settings)
 
                     logger.info("Saved: %s", path)
@@ -213,10 +212,7 @@ def main() -> int:
             elif action == HotkeyAction.HELP:
                 overlay.toggle_hints()
                 settings_storage.save(settings)
-                logger.info(
-                    "Ctrl+X: Record | Ctrl+B: Play | "
-                    "F12 / Ctrl+Alt+Esc: Stop"
-                )
+                logger.info("Ctrl+X: Record | Ctrl+B: Play | F12 / Ctrl+Alt+Esc: Stop")
 
         except Exception as error:
             logger.exception("Application error: %s", error)
@@ -329,15 +325,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
-
-
-
-
-
-
-
-
-
-
-
-

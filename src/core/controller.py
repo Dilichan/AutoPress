@@ -119,6 +119,9 @@ class ApplicationController:
         )
         self._worker.start()
 
+    def request_playback_cancel(self) -> None:
+        self._cancel.set()
+
     def stop_playback(self) -> None:
         if self.state != AppState.PLAYING:
             return
