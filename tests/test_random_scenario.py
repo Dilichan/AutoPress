@@ -124,3 +124,45 @@ def test_random_scenario_screen_edges(seed: int) -> None:
         assert bounds.contains(event.x, event.y)
 
     assert original.model_dump() == snapshot
+
+
+def test_random_scenario_playback() -> None:
+    import logging
+
+    from src.core.player import MacroPlayer
+    from tests.mock_backend import MockBackend
+    from tests.random_scenario import generate_test_seed
+
+    original = Macro(
+        duration=0.02,
+        events=[
+            MouseMoveEvent(time=0, x=100, y=200),
+            MouseMoveEvent(time=0.01, x=300, y=400),
+        ],
+    )
+
+    snapshot = original.model_dump()
+    seed = generate_test_seed()
+
+    logging.getLogger("autopress.test").info(
+        "Random test scenario seed=%d", seed
+    )
+
+    scenario = build_random_test_scenario(
+        original,
+        PlaybackParameters(5, 0.3),
+        ScreenBounds(0, 0, 2560, 1440),
+        seed,
+    )
+
+    backend = MockBackend()
+    player = MacroPlayer(backend)
+    player.play(scenario)
+
+    actual, progress = player.cycle_snapshot()
+
+    assert actual == scenario
+    assert backend.events == scenario.events
+    assert original.model_dump() == snapshot
+    assert progress.event_index == 1
+    assert backend.release_count >= 1
