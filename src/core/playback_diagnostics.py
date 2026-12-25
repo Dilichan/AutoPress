@@ -17,6 +17,7 @@ class PlaybackDiagnostics:
     max_position_delta_px: int
     max_time_delta_ms: float
     duration_delta_ms: float
+    max_interval_delta_ms: float = 0.0
 
 
 def compare_macros(
@@ -29,6 +30,9 @@ def compare_macros(
     changed = 0
     position_delta = 0
     time_delta = 0.0
+    interval_delta = 0.0
+    previous_before = 0.0
+    previous_after = 0.0
 
     for before, after in zip(original.events, actual.events, strict=True):
         if type(before) is not type(after):
@@ -38,6 +42,15 @@ def compare_macros(
             changed += 1
 
         time_delta = max(time_delta, abs(after.time - before.time))
+
+        before_interval = before.time - previous_before
+        after_interval = after.time - previous_after
+        interval_delta = max(
+            interval_delta,
+            abs(after_interval - before_interval),
+        )
+        previous_before = before.time
+        previous_after = after.time
 
         if isinstance(before, POSITION_EVENTS) and isinstance(after, POSITION_EVENTS):
             position_delta = max(
@@ -52,4 +65,5 @@ def compare_macros(
         max_position_delta_px=position_delta,
         max_time_delta_ms=time_delta * 1000,
         duration_delta_ms=(actual.duration - original.duration) * 1000,
+        max_interval_delta_ms=interval_delta * 1000,
     )

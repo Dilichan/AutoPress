@@ -47,3 +47,26 @@ def test_event_count_mismatch() -> None:
 
     with pytest.raises(ValueError, match="Event count mismatch"):
         compare_macros(original, Macro(duration=1))
+
+
+def test_interval_diagnostics() -> None:
+    original = Macro(
+        duration=2,
+        events=[
+            MouseMoveEvent(time=0.5, x=100, y=100),
+            MouseMoveEvent(time=1.0, x=200, y=200),
+        ],
+    )
+
+    actual = Macro(
+        duration=2,
+        events=[
+            MouseMoveEvent(time=0.501, x=100, y=100),
+            MouseMoveEvent(time=1.002, x=200, y=200),
+        ],
+    )
+
+    result = compare_macros(original, actual)
+
+    assert result.max_time_delta_ms == pytest.approx(2.0)
+    assert result.max_interval_delta_ms == pytest.approx(1.0)
