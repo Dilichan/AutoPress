@@ -28,6 +28,7 @@ from src.ui.scenario_overlay_manager import ScenarioOverlayManager
 from src.ui.tray import ApplicationTray
 from src.ui.update_controller import UpdateController
 from src.updates.manager import UpdateManager
+from src.updates.session import UpdateSession
 from src.version import APP_NAME, APP_VERSION
 
 
@@ -71,9 +72,12 @@ def main() -> int:
 
     packaged = bool(getattr(sys, "frozen", False))
 
+    update_session = UpdateSession()
+    update_available = packaged and update_session.start()
+
     update_manager = UpdateManager(
         current_version=APP_VERSION,
-        enabled=settings.auto_check_updates and packaged,
+        enabled=settings.auto_check_updates and update_available,
     )
 
     notified_version: str | None = None
@@ -218,6 +222,12 @@ def main() -> int:
                 return
 
             if action == HotkeyAction.CHECK_UPDATES:
+                if not update_available:
+                    tray.notify(
+                        "AutoPress",
+                        "Система обновлений недоступна.",
+                    )
+                    return
                 if controller.state == AppState.IDLE:
                     if update_manager.request_check(idle=True, manual=True):
                         tray.set_update_busy(True)
@@ -227,7 +237,7 @@ def main() -> int:
             if action == HotkeyAction.TOGGLE_AUTO_UPDATE:
                 if controller.state == AppState.IDLE:
                     settings.auto_check_updates = not settings.auto_check_updates
-                    update_manager.set_enabled(settings.auto_check_updates and packaged)
+                    update_manager.set_enabled(settings.auto_check_updates and update_available)
                     tray.set_auto_update(settings.auto_check_updates)
                     settings_storage.save(settings)
                     logger.info(
@@ -446,6 +456,11 @@ def main() -> int:
         update_timer.stop()
         update_manager.close()
         update_controller.close()
+
+        if not update_controller.manager.busy:
+            update_session.close()
+        else:
+            logger.warning("Update lifecycle retained until process exit")
         tray.close()
         if library is not None:
             library.reject()
