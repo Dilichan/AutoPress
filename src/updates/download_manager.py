@@ -5,6 +5,7 @@ from queue import Empty, Queue
 from threading import Event, Lock, Thread
 
 from src.updates.downloader import DownloadCancelled
+from src.updates.lifecycle import discard_update
 from src.updates.models import ReleaseInfo
 from src.updates.secure_downloader import download_secure_update
 
@@ -69,7 +70,11 @@ class DownloadManager:
                     self._set_progress,
                 )
 
-                result = DownloadResult(path=path)
+                if self._cancel.is_set():
+                    discard_update(path.name)
+                    result = DownloadResult(cancelled=True)
+                else:
+                    result = DownloadResult(path=path)
 
             except DownloadCancelled:
                 logger.info("Update download cancelled")
@@ -119,3 +124,22 @@ class DownloadManager:
     def close(self) -> None:
         self._closed = True
         self.cancel()
+
+        worker = self._worker
+
+        if worker is None:
+            return
+
+        worker.join(timeout=3.0)
+
+        if worker.is_alive():
+            logger.warning("Update worker shutdown timeout")
+            return
+
+        result = self.poll()
+
+        if result is not None and result.path is not None:
+            try:
+                discard_update(result.path.name)
+            except Exception:
+                logger.exception("Unable to discard update during shutdown")

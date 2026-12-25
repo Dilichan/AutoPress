@@ -258,7 +258,7 @@ def create_relative_directory(
         LocalFree(descriptor)
 
 
-def create_relative_file(parent_handle: int, name: str) -> int:
+def create_relative_file(parent_handle: int, name: str, *, existing: bool = False) -> int:
     validate_component(name)
 
     if not parent_handle:
@@ -293,7 +293,7 @@ def create_relative_file(parent_handle: int, name: str) -> int:
         None,
         0x00000080,
         0,
-        FILE_CREATE,
+        FILE_OPEN if existing else FILE_CREATE,
         FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT,
         None,
         0,
@@ -307,11 +307,11 @@ def create_relative_file(parent_handle: int, name: str) -> int:
     return handle.value
 
 
-def open_relative_binary_file(parent_handle: int, name: str):
+def open_relative_binary_file(parent_handle: int, name: str, *, existing: bool = False):
     import msvcrt
     import os
 
-    handle = create_relative_file(parent_handle, name)
+    handle = create_relative_file(parent_handle, name, existing=existing)
 
     try:
         descriptor = msvcrt.open_osfhandle(
@@ -323,7 +323,7 @@ def open_relative_binary_file(parent_handle: int, name: str):
         raise
 
     try:
-        return os.fdopen(descriptor, "w+b")
+        return os.fdopen(descriptor, "r+b" if existing else "w+b")
     except BaseException:
         os.close(descriptor)
         raise

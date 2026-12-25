@@ -6,6 +6,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from src.updates import secure_downloader, verification
+from src.updates.lifecycle import discard_update, open_verified_update
 from src.updates.manifest import UpdateManifest
 from src.updates.models import ReleaseAsset, ReleaseInfo
 from src.updates.security import is_elevated
@@ -67,6 +68,12 @@ def test_secure_download_integration(monkeypatch):
         assert path.with_suffix(".json").read_bytes() == data
         assert path.with_suffix(".sig").read_bytes() == signature
 
+        with open_verified_update(path.name, "0.4.0", "0.3.0") as (file, verified):
+            assert file.read() == payload
+            assert verified.version == "0.4.0"
+
     finally:
-        for suffix in (".part", ".json", ".sig"):
-            path.with_suffix(suffix).unlink(missing_ok=True)
+        discard_update(path.name)
+
+    for suffix in (".part", ".json", ".sig"):
+        assert not path.with_suffix(suffix).exists()

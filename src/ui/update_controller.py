@@ -5,6 +5,7 @@ from PySide6.QtCore import QObject, QTimer
 
 from src.ui.update_dialog import UpdateDialog
 from src.updates.download_manager import DownloadManager
+from src.updates.lifecycle import discard_update
 from src.updates.models import ReleaseInfo
 
 logger = logging.getLogger("autopress.updates")
@@ -83,7 +84,21 @@ class UpdateController(QObject):
             logger.exception("Unable to start update download")
             dialog.set_error("Не удалось начать скачивание.")
 
+    def discard_downloaded(self) -> None:
+        path = self.downloaded_path
+
+        if path is None:
+            return
+
+        try:
+            discard_update(path.name)
+        except Exception:
+            logger.exception("Unable to discard downloaded update")
+        else:
+            self.downloaded_path = None
+
     def finish_dialog(self, result: int) -> None:
+        self.discard_downloaded()
         dialog = self.dialog
         self.dialog = None
 
@@ -116,6 +131,10 @@ class UpdateController(QObject):
         if result.path is not None:
             self.downloaded_path = result.path
 
+            if dialog is None:
+                self.discard_downloaded()
+                return
+
             if dialog is not None:
                 dialog.set_ready()
 
@@ -140,3 +159,4 @@ class UpdateController(QObject):
         self.timer.stop()
         self.cancel()
         self.manager.close()
+        self.discard_downloaded()
