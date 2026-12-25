@@ -464,3 +464,64 @@ def open_update_storage():
             yield program_data / "AutoPress", handles
 
     return storage()
+
+
+def validate_file_handle(handle: int) -> None:
+    import win32file
+
+    information = win32file.GetFileInformationByHandle(handle)
+    attributes = information[0]
+
+    if attributes & win32con.FILE_ATTRIBUTE_REPARSE_POINT:
+        raise UpdateSecurityError("File reparse point is not allowed")
+
+    if attributes & win32con.FILE_ATTRIBUTE_DIRECTORY:
+        raise UpdateSecurityError("Expected a regular file")
+
+    if information[7] != 1:
+        raise UpdateSecurityError("Unexpected hard link count")
+
+    descriptor = win32security.GetSecurityInfo(
+        handle,
+        win32security.SE_FILE_OBJECT,
+        win32security.OWNER_SECURITY_INFORMATION | win32security.DACL_SECURITY_INFORMATION,
+    )
+
+    owner = win32security.ConvertSidToStringSid(descriptor.GetSecurityDescriptorOwner())
+
+    if owner not in trusted_sids():
+        raise UpdateSecurityError("Untrusted file owner")
+
+    dacl = descriptor.GetSecurityDescriptorDacl()
+
+    if dacl is None or dacl.GetAceCount() != 2:
+        raise UpdateSecurityError("Unexpected file ACL")
+
+    found = set()
+
+    for index in range(dacl.GetAceCount()):
+        ace = dacl.GetAce(index)
+
+        if len(ace) != 3:
+            raise UpdateSecurityError("Unexpected file ACE")
+
+        header, mask, sid = cast(
+            tuple[tuple[int, int], int, Any],
+            ace,
+        )
+
+        ace_type, flags = header
+        identity = win32security.ConvertSidToStringSid(sid)
+
+        if (
+            ace_type != win32security.ACCESS_ALLOWED_ACE_TYPE
+            or identity not in trusted_sids()
+            or normalize_access_mask(mask) != ntsecuritycon.FILE_ALL_ACCESS
+            or flags & win32con.INHERIT_ONLY_ACE
+        ):
+            raise UpdateSecurityError("Unsafe file permissions")
+
+        found.add(identity)
+
+    if found != trusted_sids():
+        raise UpdateSecurityError("Missing trusted file permissions")

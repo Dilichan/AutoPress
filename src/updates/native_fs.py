@@ -256,3 +256,105 @@ def create_relative_directory(
 
     finally:
         LocalFree(descriptor)
+
+
+def create_relative_file(parent_handle: int, name: str) -> int:
+    validate_component(name)
+
+    if not parent_handle:
+        raise ValueError("Invalid parent handle")
+
+    encoded = name.encode("utf-16-le")
+    buffer = ctypes.create_unicode_buffer(name)
+
+    unicode_name = UnicodeString(
+        len(encoded),
+        ctypes.sizeof(buffer),
+        ctypes.cast(buffer, wintypes.LPWSTR),
+    )
+
+    attributes = ObjectAttributes(
+        ctypes.sizeof(ObjectAttributes),
+        parent_handle,
+        ctypes.pointer(unicode_name),
+        OBJ_CASE_INSENSITIVE | OBJ_DONT_REPARSE,
+        None,
+        None,
+    )
+
+    handle = wintypes.HANDLE()
+    io_status = IoStatusBlock()
+
+    status = NtCreateFile(
+        ctypes.byref(handle),
+        0x0013019F,
+        ctypes.byref(attributes),
+        ctypes.byref(io_status),
+        None,
+        0x00000080,
+        0,
+        FILE_CREATE,
+        FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT,
+        None,
+        0,
+    )
+
+    check_ntstatus(status)
+
+    if not handle.value:
+        raise RuntimeError("Invalid file handle")
+
+    return handle.value
+
+
+def open_relative_binary_file(parent_handle: int, name: str):
+    import msvcrt
+    import os
+
+    handle = create_relative_file(parent_handle, name)
+
+    try:
+        descriptor = msvcrt.open_osfhandle(
+            handle,
+            os.O_RDWR | os.O_BINARY,
+        )
+    except BaseException:
+        close_native_handle(handle)
+        raise
+
+    try:
+        return os.fdopen(descriptor, "w+b")
+    except BaseException:
+        os.close(descriptor)
+        raise
+
+
+class FileDispositionInfo(ctypes.Structure):
+    _fields_ = [
+        ("DeleteFile", wintypes.BOOL),
+    ]
+
+
+SetFileInformationByHandle = kernel32.SetFileInformationByHandle
+SetFileInformationByHandle.argtypes = [
+    wintypes.HANDLE,
+    ctypes.c_int,
+    ctypes.c_void_p,
+    wintypes.DWORD,
+]
+SetFileInformationByHandle.restype = wintypes.BOOL
+
+
+def mark_file_for_deletion(handle: int) -> None:
+    if not handle:
+        raise ValueError("Invalid file handle")
+
+    information = FileDispositionInfo(True)
+
+    if not SetFileInformationByHandle(
+        handle,
+        4,
+        ctypes.byref(information),
+        ctypes.sizeof(information),
+    ):
+        raise ctypes.WinError(ctypes.get_last_error())

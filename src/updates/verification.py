@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 from pathlib import Path
+from typing import BinaryIO
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -54,21 +55,32 @@ def verify_manifest(
     return manifest
 
 
-def verify_executable(path: Path, manifest: UpdateManifest) -> None:
+def verify_executable_stream(
+    file: BinaryIO,
+    manifest: UpdateManifest,
+) -> None:
     digest = hashlib.sha256()
     total = 0
 
-    with path.open("rb") as file:
-        while chunk := file.read(CHUNK_SIZE):
-            total += len(chunk)
+    file.seek(0)
 
-            if total > manifest.size:
-                raise UpdateVerificationError("Executable exceeds expected size")
+    while chunk := file.read(CHUNK_SIZE):
+        total += len(chunk)
 
-            digest.update(chunk)
+        if total > manifest.size:
+            raise UpdateVerificationError("Executable exceeds expected size")
+
+        digest.update(chunk)
 
     if total != manifest.size:
         raise UpdateVerificationError("Executable size mismatch")
 
     if not hmac.compare_digest(digest.hexdigest(), manifest.sha256):
         raise UpdateVerificationError("Executable SHA-256 mismatch")
+
+    file.seek(0)
+
+
+def verify_executable(path: Path, manifest: UpdateManifest) -> None:
+    with path.open("rb") as file:
+        verify_executable_stream(file, manifest)
