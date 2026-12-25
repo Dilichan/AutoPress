@@ -7,6 +7,7 @@ from src.core.events import (
     MouseMoveEvent,
     MouseWheelEvent,
 )
+from src.core.screen_bounds import ScreenBounds
 
 
 def normalize_coordinate(
@@ -50,6 +51,9 @@ def send_native(event: api.Input) -> None:
 
 
 class SendInputBackend(InputBackend):
+    def screen_bounds(self) -> ScreenBounds:
+        return ScreenBounds(*virtual_screen())
+
     def __init__(self) -> None:
         self._keys: dict[tuple[int, int, bool], KeyboardEvent] = {}
         self._buttons: dict[str, MouseButtonEvent] = {}
