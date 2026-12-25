@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 from src.core.scenario import Point
@@ -47,13 +48,18 @@ class OccupiedIndex:
 
         self.cell_size = cell_size
         self._cells: dict[tuple[int, int], list[Rect]] = {}
+        self._rectangles: list[Rect] = []
 
     def append(self, rect: Rect) -> None:
+        self._rectangles.append(rect)
         size = self.cell_size
 
         for y in range(rect.y // size, rect.bottom // size + 1):
             for x in range(rect.x // size, rect.right // size + 1):
                 self._cells.setdefault((x, y), []).append(rect)
+
+    def rectangles(self) -> Iterator[Rect]:
+        return iter(self._rectangles)
 
     def intersects(self, rect: Rect, gap: int = 0) -> bool:
         if gap < 0:
@@ -90,6 +96,79 @@ def intersects_occupied(
         return occupied.intersects(rect, gap)
 
     return any(rect.intersects(other, gap) for other in occupied)
+
+
+def _free_grid_positions(
+    width: int,
+    height: int,
+    bounds: Rect,
+    occupied: list[Rect] | OccupiedIndex,
+    gap: int,
+) -> Iterator[Point]:
+    step_x = width + gap
+    step_y = height + gap
+
+    columns = (bounds.width - width) // step_x + 1
+    rows = (bounds.height - height) // step_y + 1
+
+    if columns <= 0 or rows <= 0:
+        return
+
+    full_mask = (1 << columns) - 1
+    masks = [full_mask] * rows
+    active_rows = rows
+
+    rectangles = (
+        occupied.rectangles()
+        if isinstance(occupied, OccupiedIndex)
+        else iter(occupied)
+    )
+
+    for other in rectangles:
+        left = max(
+            0,
+            (other.x - width - gap - bounds.x) // step_x + 1,
+        )
+        right = min(
+            columns - 1,
+            (other.right + gap - bounds.x - 1) // step_x,
+        )
+        top = max(
+            0,
+            (other.y - height - gap - bounds.y) // step_y + 1,
+        )
+        bottom = min(
+            rows - 1,
+            (other.bottom + gap - bounds.y - 1) // step_y,
+        )
+
+        if left > right or top > bottom:
+            continue
+
+        blocked = ((1 << (right - left + 1)) - 1) << left
+
+        for row in range(top, bottom + 1):
+            previous = masks[row]
+
+            if not previous:
+                continue
+
+            masks[row] = previous & ~blocked
+
+            if not masks[row]:
+                active_rows -= 1
+
+        if active_rows == 0:
+            return
+
+    for row, mask in enumerate(masks):
+        y = bounds.y + row * step_y
+
+        while mask:
+            bit = mask & -mask
+            column = bit.bit_length() - 1
+            yield bounds.x + column * step_x, y
+            mask ^= bit
 
 
 def place_label(
@@ -135,26 +214,22 @@ def place_label(
     best: Rect | None = None
     best_distance = float("inf")
 
-    xs = range(bounds.x, bounds.right - width + 1, width + gap)
-    ys = range(bounds.y, bounds.bottom - height + 1, height + gap)
-
     half_width = width / 2
     half_height = height / 2
 
-    for y in ys:
-        dy = (y + half_height - ay) ** 2
+    for x, y in _free_grid_positions(
+        width, height, bounds, occupied, gap
+    ):
+        distance = (
+            (x + half_width - ax) ** 2
+            + (y + half_height - ay) ** 2
+        )
 
-        for x in xs:
-            distance = (x + half_width - ax) ** 2 + dy
+        if distance >= best_distance:
+            continue
 
-            if distance >= best_distance:
-                continue
-
-            rect = Rect(x, y, width, height)
-
-            if available(rect):
-                best = rect
-                best_distance = distance
+        best = Rect(x, y, width, height)
+        best_distance = distance
 
     return best
 
