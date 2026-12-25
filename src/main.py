@@ -27,6 +27,7 @@ from src.ui.overlay_configurator import OverlayConfigurator
 from src.ui.scenario_overlay_manager import ScenarioOverlayManager
 from src.ui.tray import ApplicationTray
 from src.ui.update_controller import UpdateController
+from src.updates.install_target import supports_self_update
 from src.updates.manager import UpdateManager
 from src.updates.session import UpdateSession
 from src.version import APP_NAME, APP_VERSION
@@ -91,6 +92,7 @@ def main() -> int:
     update_controller = UpdateController(
         APP_VERSION,
         root / "updates",
+        allow_download=update_available and supports_self_update(),
     )
 
     overlay = Overlay(settings.overlay)
