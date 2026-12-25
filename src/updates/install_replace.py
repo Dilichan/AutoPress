@@ -1,5 +1,6 @@
 import msvcrt
 from pathlib import Path
+from time import monotonic, sleep
 
 from src.updates.file_copy import FileDigest, calculate_digest
 from src.updates.install_files import backup_name, staged_name
@@ -112,12 +113,15 @@ def replace_prepared_files(
                             replace=True,
                         )
 
-                        rename_relative_file(
-                            handle,
-                            parent,
-                            "AutoPress.exe",
-                            replace=True,
-                        )
+                        deadline = monotonic() + 30
+                        while True:
+                            try:
+                                rename_relative_file(handle, parent, "AutoPress.exe", replace=True)
+                                break
+                            except OSError as error:
+                                if error.winerror not in (5, 32, 33) or monotonic() >= deadline:
+                                    raise
+                                sleep(0.25)
 
                         verify_digest(
                             calculate_digest(staged),

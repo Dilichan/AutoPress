@@ -25,7 +25,7 @@ if ($LASTEXITCODE -ne 0) { throw "Version generation failed" }
 & $python -m PyInstaller `
     --noconfirm `
     --clean `
-    --onefile `
+    --onefile --hidden-import win32timezone `
     --windowed `
     --uac-admin `
     --name "AutoPress" `
@@ -45,3 +45,4 @@ $file | Select-Object Name, @{N="SizeMB";E={[math]::Round($_.Length/1MB,2)}}
 $file.VersionInfo | Select-Object ProductName, ProductVersion, FileVersion, FileDescription
 
 Write-Host "AutoPress build completed successfully" -ForegroundColor Green
+
