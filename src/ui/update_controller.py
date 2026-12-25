@@ -1,0 +1,142 @@
+import logging
+from pathlib import Path
+
+from PySide6.QtCore import QObject, QTimer
+
+from src.ui.update_dialog import UpdateDialog
+from src.updates.download_manager import DownloadManager
+from src.updates.models import ReleaseInfo
+
+logger = logging.getLogger("autopress.updates")
+
+
+class UpdateController(QObject):
+    def __init__(
+        self,
+        current_version: str,
+        directory: Path,
+        allow_download: bool = False,
+    ) -> None:
+        super().__init__()
+
+        self.current_version = current_version
+        self.allow_download = allow_download
+
+        self.manager = DownloadManager(
+            current_version,
+            directory,
+        )
+
+        self.dialog: UpdateDialog | None = None
+        self.downloaded_path: Path | None = None
+
+        self._closed = False
+
+        self.timer = QTimer(self)
+        self.timer.setInterval(100)
+        self.timer.timeout.connect(self.poll)
+        self.timer.start()
+
+    @property
+    def active(self) -> bool:
+        return self.dialog is not None or self.manager.busy
+
+    def offer(self, release: ReleaseInfo) -> bool:
+        if self._closed or self.active:
+            return False
+
+        self.downloaded_path = None
+
+        dialog = UpdateDialog(
+            release,
+            self.current_version,
+        )
+
+        self.dialog = dialog
+
+        dialog.update_button.clicked.connect(self.start_download)
+        dialog.finished.connect(self.finish_dialog)
+
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+
+        return True
+
+    def start_download(self) -> None:
+        dialog = self.dialog
+
+        if dialog is None or self._closed or self.manager.busy:
+            return
+
+        if not self.allow_download:
+            dialog.set_error(
+                "Скачивание будет доступно после завершения настройки безопасной установки."
+            )
+            return
+
+        try:
+            if self.manager.start(dialog.release):
+                dialog.set_downloading()
+
+        except Exception:
+            logger.exception("Unable to start update download")
+            dialog.set_error("Не удалось начать скачивание.")
+
+    def finish_dialog(self, result: int) -> None:
+        dialog = self.dialog
+        self.dialog = None
+
+        if self.manager.busy:
+            self.manager.cancel()
+
+        if dialog is not None:
+            dialog.deleteLater()
+
+    def poll(self) -> None:
+        if self._closed:
+            return
+
+        dialog = self.dialog
+
+        if dialog is not None and self.manager.busy:
+            progress = self.manager.progress
+
+            if progress.total > 0:
+                dialog.set_progress(
+                    progress.received,
+                    progress.total,
+                )
+
+        result = self.manager.poll()
+
+        if result is None:
+            return
+
+        if result.path is not None:
+            self.downloaded_path = result.path
+
+            if dialog is not None:
+                dialog.set_ready()
+
+            logger.info("Update download completed")
+
+        elif result.cancelled:
+            if dialog is not None:
+                dialog.set_error("Скачивание отменено.")
+
+        elif result.error is not None:
+            if dialog is not None:
+                dialog.set_error("Не удалось скачать обновление. Подробности в журнале.")
+
+    def cancel(self) -> None:
+        self.manager.cancel()
+
+        if self.dialog is not None:
+            self.dialog.reject()
+
+    def close(self) -> None:
+        self._closed = True
+        self.timer.stop()
+        self.cancel()
+        self.manager.close()

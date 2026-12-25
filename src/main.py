@@ -26,6 +26,7 @@ from src.ui.overlay import Overlay
 from src.ui.overlay_configurator import OverlayConfigurator
 from src.ui.scenario_overlay_manager import ScenarioOverlayManager
 from src.ui.tray import ApplicationTray
+from src.ui.update_controller import UpdateController
 from src.updates.manager import UpdateManager
 from src.version import APP_NAME, APP_VERSION
 
@@ -76,6 +77,11 @@ def main() -> int:
     )
 
     notified_version: str | None = None
+
+    update_controller = UpdateController(
+        APP_VERSION,
+        root / "updates",
+    )
 
     overlay = Overlay(settings.overlay)
     scenario_overlay = ScenarioOverlayManager()
@@ -204,6 +210,11 @@ def main() -> int:
         try:
             if action == HotkeyAction.EXIT:
                 app.quit()
+                return
+
+            if update_controller.active:
+                if action == HotkeyAction.EMERGENCY_STOP:
+                    update_controller.cancel()
                 return
 
             if action == HotkeyAction.CHECK_UPDATES:
@@ -360,7 +371,7 @@ def main() -> int:
     def poll_updates() -> None:
         nonlocal notified_version
 
-        idle = controller.state == AppState.IDLE
+        idle = controller.state == AppState.IDLE and not update_controller.active
 
         result = update_manager.poll(idle=idle)
         tray.set_update_busy(update_manager.busy)
@@ -382,6 +393,7 @@ def main() -> int:
                         f"Новая версия: {version}. Текущая версия: {APP_VERSION}.",
                     )
                     logger.info("Update available: %s", version)
+                    update_controller.offer(result.release)
             else:
                 logger.info("Update check completed: no updates available")
 
@@ -433,6 +445,7 @@ def main() -> int:
         timer.stop()
         update_timer.stop()
         update_manager.close()
+        update_controller.close()
         tray.close()
         if library is not None:
             library.reject()
