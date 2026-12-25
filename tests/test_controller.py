@@ -1,4 +1,4 @@
-﻿from pathlib import Path
+from pathlib import Path
 from time import monotonic, sleep
 
 import pytest
@@ -59,7 +59,15 @@ def test_controller_playback(tmp_path: Path) -> None:
     assert backend.release_count >= 1
 
 
-def test_controller_emergency_stop(tmp_path: Path) -> None:
+def test_controller_emergency_stop_before_playback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "src.core.controller.wait_for_modifier_release",
+        lambda cancel: not cancel.wait(2),
+    )
+
     controller = ApplicationController(tmp_path)
     backend = MockBackend()
     controller.player = MacroPlayer(backend)
@@ -80,5 +88,52 @@ def test_controller_emergency_stop(tmp_path: Path) -> None:
         sleep(0.001)
 
     assert controller.state == AppState.IDLE
+    assert controller.last_error is None
+    assert not controller.player.is_playing
     assert not backend.events
+    assert backend.release_count == 0
+
+
+def test_controller_emergency_stop_during_playback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "src.core.controller.wait_for_modifier_release",
+        lambda cancel: True,
+    )
+
+    controller = ApplicationController(tmp_path)
+    backend = MockBackend()
+    controller.player = MacroPlayer(backend)
+
+    macro = Macro(
+        duration=60,
+        events=[MouseMoveEvent(time=0, x=100, y=200)],
+    )
+
+    controller.select_macro(controller.storage.save(macro))
+    controller.start_playback()
+
+    try:
+        deadline = monotonic() + 2
+
+        while controller.player.progress.event_index < 0 and monotonic() < deadline:
+            sleep(0.001)
+
+        assert controller.player.is_playing
+        assert backend.events == macro.events
+
+    finally:
+        controller.emergency_stop()
+
+        deadline = monotonic() + 2
+
+        while controller.state != AppState.IDLE and monotonic() < deadline:
+            controller.poll()
+            sleep(0.001)
+
+    assert controller.state == AppState.IDLE
+    assert controller.last_error is None
+    assert not controller.player.is_playing
     assert backend.release_count >= 1
