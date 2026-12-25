@@ -3,7 +3,7 @@ import pytest
 from src.core.events import Macro, MouseMoveEvent
 from src.core.playback_parameters import PlaybackParameters
 from src.core.screen_bounds import ScreenBounds
-from tests.random_scenario import build_random_test_scenario
+from src.core.variation_scenario import build_variation_scenario
 
 
 @pytest.mark.parametrize("seed", range(100))
@@ -19,11 +19,11 @@ def test_random_scenario_limits(seed: int) -> None:
     parameters = PlaybackParameters(5, 0.3)
     bounds = ScreenBounds(0, 0, 2560, 1440)
 
-    scenario = build_random_test_scenario(
+    scenario = build_variation_scenario(
         original, parameters, bounds, seed
     )
 
-    assert scenario == build_random_test_scenario(
+    assert scenario == build_variation_scenario(
         original, parameters, bounds, seed
     )
 
@@ -59,7 +59,7 @@ def test_random_hold_duration(seed: int) -> None:
         ],
     )
 
-    scenario = build_random_test_scenario(
+    scenario = build_variation_scenario(
         original,
         PlaybackParameters(5, 0.3),
         ScreenBounds(0, 0, 2560, 1440),
@@ -87,7 +87,7 @@ def test_random_scenario_zero_tolerance() -> None:
         events=[MouseMoveEvent(time=0.5, x=100, y=200)],
     )
 
-    scenario = build_random_test_scenario(
+    scenario = build_variation_scenario(
         original,
         PlaybackParameters(0, 0),
         ScreenBounds(0, 0, 2560, 1440),
@@ -112,7 +112,7 @@ def test_random_scenario_screen_edges(seed: int) -> None:
 
     snapshot = original.model_dump()
 
-    scenario = build_random_test_scenario(
+    scenario = build_variation_scenario(
         original,
         PlaybackParameters(5, 0.3),
         bounds,
@@ -131,7 +131,7 @@ def test_random_scenario_playback() -> None:
 
     from src.core.player import MacroPlayer
     from tests.mock_backend import MockBackend
-    from tests.random_scenario import generate_test_seed
+    from src.core.variation_scenario import generate_variation_seed
 
     original = Macro(
         duration=0.02,
@@ -142,13 +142,13 @@ def test_random_scenario_playback() -> None:
     )
 
     snapshot = original.model_dump()
-    seed = generate_test_seed()
+    seed = generate_variation_seed()
 
     logging.getLogger("autopress.test").info(
         "Random test scenario seed=%d", seed
     )
 
-    scenario = build_random_test_scenario(
+    scenario = build_variation_scenario(
         original,
         PlaybackParameters(5, 0.3),
         ScreenBounds(0, 0, 2560, 1440),

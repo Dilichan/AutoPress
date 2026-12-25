@@ -11,7 +11,7 @@ from src.core.playback_parameters import PlaybackParameters
 from src.core.screen_bounds import ScreenBounds
 
 
-def build_random_test_scenario(
+def build_variation_scenario(
     original: Macro,
     parameters: PlaybackParameters,
     bounds: ScreenBounds,
@@ -64,5 +64,5 @@ def build_random_test_scenario(
     return Macro.model_validate(data)
 
 
-def generate_test_seed() -> int:
+def generate_variation_seed() -> int:
     return randbits(128)

@@ -8,7 +8,10 @@ from src.core.events import Macro
 from src.core.playback_diagnostics import compare_macros
 from src.core.playback_mode import PlaybackMode
 from src.core.playback_parameters import PlaybackParameters
-from src.core.test_scenario import build_test_scenario
+from src.core.variation_scenario import (
+    build_variation_scenario,
+    generate_variation_seed,
+)
 
 logger = logging.getLogger("autopress.playback")
 
@@ -102,11 +105,11 @@ class MacroPlayer:
                     bounds = self.backend.screen_bounds()
 
                     if bounds is not None:
-                        cycle_macro = build_test_scenario(
+                        cycle_macro = build_variation_scenario(
                             macro,
                             parameters or PlaybackParameters(),
                             bounds,
-                            direction=1 if cycle % 2 else -1,
+                            seed=generate_variation_seed(),
                         )
 
                 with self._state_lock:
@@ -118,13 +121,14 @@ class MacroPlayer:
                 logger.info(
                     "Playback cycle=%d mode=%s changed=%d/%d "
                     "position_delta=%dpx time_delta=%.6fms "
-                    "duration_delta=%+.6fms",
+                    "interval_delta=%.6fms duration_delta=%+.6fms",
                     cycle,
                     mode.value,
                     diagnostics.changed_events,
                     diagnostics.total_events,
                     diagnostics.max_position_delta_px,
                     diagnostics.max_time_delta_ms,
+                    diagnostics.max_interval_delta_ms,
                     diagnostics.duration_delta_ms,
                 )
 
