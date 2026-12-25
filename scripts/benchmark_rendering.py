@@ -29,6 +29,11 @@ class MeasuredRenderManager(RenderManager):
         with self._samples_lock:
             return tuple(self._samples)
 
+    @property
+    def gpu_worker_pid(self) -> int | None:
+        process = self._gpu._process
+        return process.pid if process is not None else None
+
     def render(self, request: RenderRequest) -> RenderResult:
         started = perf_counter_ns()
         result: RenderResult | None = None

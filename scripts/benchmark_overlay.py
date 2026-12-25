@@ -234,6 +234,12 @@ class MeasuredScenarioOverlay(ScenarioOverlay):
             )
         )
 
+    def display_metrics(self) -> dict[str, float]:
+        return {
+            "pixel_ratio": self.devicePixelRatioF(),
+            "logical_dpi_y": float(self.logicalDpiY()),
+        }
+
     def reset_measurements(self) -> None:
         self.paint_samples.clear()
         self.delivery_samples.clear()

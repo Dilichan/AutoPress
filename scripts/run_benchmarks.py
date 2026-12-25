@@ -8,7 +8,7 @@ from pathlib import Path
 from time import perf_counter
 from typing import Any
 
-from scripts.benchmark_limits import RENDER_TIMEOUTS, calculate_timeout
+from scripts.benchmark_limits import BENCHMARK_TYPES, RENDER_TIMEOUTS, calculate_timeout
 from scripts.benchmark_metadata import collect_metadata
 from scripts.benchmark_scenario import HEIGHT, PATTERNS, PROFILES, SEED, WIDTH
 from src.core.variation_scenario import generate_variation_seed
@@ -41,7 +41,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--benchmark",
-        choices=("render", "playback", "combined"),
+        choices=BENCHMARK_TYPES,
         default="render",
     )
     parser.add_argument("--timeout", type=int)
@@ -62,22 +62,29 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    patterns: tuple[str, ...]
+    if args.benchmark == "resilience":
+        if args.pattern not in ("all", "mixed_input"):
+            parser.error("The resilience benchmark uses the mixed_input pattern")
+        patterns = ("mixed_input",)
+    else:
+        patterns = PATTERNS if args.pattern == "all" else (args.pattern,)
+
     entropy_seed = (
         generate_variation_seed()
         if args.entropy_seed is None else args.entropy_seed
     )
 
     points, actions, updates, cycles = PROFILES[args.profile]
-    nominal_duration = points * 0.001 * cycles
+    nominal_duration = points * 0.001 * cycles if args.benchmark != "resilience" else 0.0
     timeout = (
         args.timeout if args.timeout is not None
         else calculate_timeout(
             args.profile, args.benchmark, nominal_duration
         )
     )
-    requested_backend = (
-        None if args.benchmark == "playback" else args.renderer
-    )
+    requested_backend = args.renderer if args.benchmark in ("render", "combined") else None
+    requested_scheduler = args.scheduler if args.benchmark in ("playback", "combined") else None
 
     if timeout <= 0:
         parser.error("Timeout must be positive")
@@ -92,12 +99,6 @@ def main() -> int:
     directory.mkdir(parents=True, exist_ok=False)
 
     report_path = directory / "results.json"
-
-    patterns = (
-        PATTERNS
-        if args.pattern == "all"
-        else (args.pattern,)
-    )
 
     git = subprocess.run(
         ["git", "rev-parse", "HEAD"],
@@ -122,9 +123,7 @@ def main() -> int:
         },
         "benchmark_type": args.benchmark,
         "requested_backend": requested_backend,
-        "requested_scheduler": (
-            None if args.benchmark == "render" else args.scheduler
-        ),
+        "requested_scheduler": requested_scheduler,
         "nominal_duration_seconds": nominal_duration,
         "entropy_seed": str(entropy_seed),
         "entropy_seed_policy": "random" if args.entropy_seed is None else "fixed",

@@ -8,16 +8,16 @@ from pathlib import Path
 from random import Random
 from time import perf_counter, process_time
 
-import win32api
-import win32process
 from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QApplication
 
+from scripts.benchmark_limits import BENCHMARK_TYPES
 from scripts.benchmark_overlay import (
     MeasuredScenarioOverlay,
     wait_for_rendered_frame,
 )
 from scripts.benchmark_rendering import MeasuredRenderManager
+from scripts.benchmark_resources import memory_mb, sample_resources
 from scripts.benchmark_workload import create_macro, validate_variation
 from src.core.monitor_geometry import MonitorGeometry
 from src.core.playback_diagnostics import compare_macros
@@ -37,6 +37,8 @@ PROFILES = {
     "standard": (10_000, 500, 500, 5),
     "heavy": (100_000, 5_000, 2_000, 10),
     "extreme": (1_000_000, 50_000, 10_000, 3),
+    "endurance": (10_000, 500, 500, 60),
+    "release": (100_000, 5_000, 2_000, 3),
 }
 
 PATTERNS = (
@@ -64,21 +66,6 @@ FINGERPRINT_VERSION = 1
 def require(condition: bool, message: str) -> None:
     if not condition:
         raise RuntimeError(message)
-
-
-def memory_mb() -> dict[str, float]:
-    info = win32process.GetProcessMemoryInfo(
-        win32api.GetCurrentProcess()
-    )
-    return {
-        "working_set_mb": round(info["WorkingSetSize"] / 1048576, 2),
-        "peak_working_set_mb": round(
-            info["PeakWorkingSetSize"] / 1048576, 2
-        ),
-        "commit_mb": round(info["PagefileUsage"] / 1048576, 2),
-        "peak_commit_mb": round(info["PeakPagefileUsage"] / 1048576, 2),
-        "page_fault_count": float(info["PageFaultCount"]),
-    }
 
 
 def statistics(samples: list[float]) -> dict[str, float]:
@@ -280,7 +267,7 @@ def benchmark(
     rendering: list[float] = []
     progress: list[float] = []
 
-    memory_history: list[dict[str, float]] = []
+    memory_history: list[dict[str, object]] = []
     before = memory_mb()
     started = perf_counter()
     cpu_started = process_time()
@@ -456,6 +443,7 @@ def benchmark(
                 "cycle": float(cycle + 1),
                 "elapsed_seconds": round(perf_counter() - started, 3),
                 **memory_mb(),
+                "resources": sample_resources(manager.gpu_worker_pid),
             })
 
             print(
@@ -484,6 +472,7 @@ def benchmark(
             "paint_samples": paint_samples,
             "delivery_samples": delivery_samples,
             "mode": "exact" if exact else "variation",
+            "display": overlay.display_metrics(),
             "total_events": total_events,
             "trajectory_points": len(scenario.trajectory),
             "position_tolerance_px": 0 if exact else parameters.position_px,
@@ -555,7 +544,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--benchmark",
-        choices=("render", "playback", "combined"),
+        choices=BENCHMARK_TYPES,
         default="render",
     )
     parser.add_argument("--output", type=Path)
@@ -568,16 +557,18 @@ def main() -> None:
 
     points, actions, updates, rebuilds = PROFILES[args.profile]
 
-    patterns = (
-        list(PATTERNS)
-        if args.pattern == "all"
-        else [args.pattern]
-    )
+    if args.benchmark == "resilience":
+        if args.pattern not in ("all", "mixed_input"):
+            parser.error("The resilience benchmark uses the mixed_input pattern")
+        patterns = ["mixed_input"]
+    else:
+        patterns = list(PATTERNS) if args.pattern == "all" else [args.pattern]
 
     from scripts.benchmark_combined import CombinedPlayback
     from scripts.benchmark_playback import benchmark_playback
+    from scripts.benchmark_resilience import benchmark_resilience
 
-    app = None if args.benchmark == "playback" else QApplication([])
+    app = QApplication([]) if args.benchmark in ("render", "combined") else None
     results = []
 
     for pattern in patterns:
@@ -588,6 +579,8 @@ def main() -> None:
                 RenderMode(args.renderer),
                 args.entropy_seed,
             )
+        elif args.benchmark == "resilience":
+            result = benchmark_resilience(points, actions, rebuilds, args.entropy_seed)
         else:
             combined = (
                 CombinedPlayback(
@@ -606,12 +599,11 @@ def main() -> None:
                     combined.close()
 
         result["requested_scheduler"] = (
-            None if args.benchmark == "render" else args.scheduler
+            args.scheduler if args.benchmark in ("playback", "combined") else None
         )
         result["benchmark_type"] = args.benchmark
         result["requested_backend"] = (
-            None if args.benchmark == "playback"
-            else args.renderer
+            args.renderer if args.benchmark in ("render", "combined") else None
         )
         results.append(result)
         print(json.dumps(result, indent=2), flush=True)

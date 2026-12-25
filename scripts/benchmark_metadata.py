@@ -88,5 +88,6 @@ def collect_metadata() -> dict[str, Any]:
             "cpu": "benchmark_process_only",
             "memory": "benchmark_process_only",
             "gpu_worker_resources_included": False,
+            "resource_samples": "benchmark_process_and_gpu_worker_reported_separately",
         },
     }

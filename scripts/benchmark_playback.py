@@ -8,13 +8,13 @@ from typing import cast
 from scripts.benchmark_combined import CombinedPlayback
 from scripts.benchmark_correlation import correlate_delays
 from scripts.benchmark_input import MeasuredInputBackend
+from scripts.benchmark_resources import memory_mb, sample_resources
 from scripts.benchmark_scenario import (
     FINGERPRINT_VERSION,
     HEIGHT,
     SEED,
     WIDTH,
     create_scenario,
-    memory_mb,
     require,
 )
 from scripts.benchmark_timing import analyze_timing
@@ -200,6 +200,7 @@ def benchmark_playback(
             "released_keys": backend.released_keys,
             "released_buttons": backend.released_buttons,
             "memory": memory_mb(),
+            "resources": sample_resources(combined.manager.gpu_worker_pid if combined else None),
             **asdict(diagnostics),
         })
 
@@ -224,6 +225,7 @@ def benchmark_playback(
         "fingerprint_version": FINGERPRINT_VERSION,
         "pattern": pattern,
         "mode": mode.value,
+        "display": combined.overlay.display_metrics() if combined is not None else None,
         "entropy_seed": str(root),
         "entropy_seed_policy": (
             "random" if entropy_seed is None else "fixed"
