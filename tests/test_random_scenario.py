@@ -79,3 +79,48 @@ def test_random_hold_duration(seed: int) -> None:
         assert before.model_dump(exclude=excluded) == after.model_dump(
             exclude=excluded
         )
+
+
+def test_random_scenario_zero_tolerance() -> None:
+    original = Macro(
+        duration=1,
+        events=[MouseMoveEvent(time=0.5, x=100, y=200)],
+    )
+
+    scenario = build_random_test_scenario(
+        original,
+        PlaybackParameters(0, 0),
+        ScreenBounds(0, 0, 2560, 1440),
+        seed=42,
+    )
+
+    assert scenario == original
+    assert scenario is not original
+
+
+@pytest.mark.parametrize("seed", range(100))
+def test_random_scenario_screen_edges(seed: int) -> None:
+    bounds = ScreenBounds(0, 0, 2560, 1440)
+
+    original = Macro(
+        duration=1,
+        events=[
+            MouseMoveEvent(time=0, x=0, y=0),
+            MouseMoveEvent(time=1, x=2559, y=1439),
+        ],
+    )
+
+    snapshot = original.model_dump()
+
+    scenario = build_random_test_scenario(
+        original,
+        PlaybackParameters(5, 0.3),
+        bounds,
+        seed,
+    )
+
+    for event in scenario.events:
+        assert isinstance(event, MouseMoveEvent)
+        assert bounds.contains(event.x, event.y)
+
+    assert original.model_dump() == snapshot
