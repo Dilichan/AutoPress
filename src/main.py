@@ -72,8 +72,14 @@ def main() -> int:
 
     packaged = bool(getattr(sys, "frozen", False))
 
+    from src.updates.startup_confirmation import (
+        confirm_running_update,
+        confirmation_transaction,
+    )
+
+    pending_confirmation = confirmation_transaction(sys.argv[1:])
     update_session = UpdateSession()
-    update_available = packaged and update_session.start()
+    update_available = packaged and pending_confirmation is None and update_session.start()
 
     update_manager = UpdateManager(
         current_version=APP_VERSION,
@@ -499,6 +505,18 @@ def main() -> int:
     logger.info("Ctrl+H: Show help | Ctrl+Alt+V: Scenario visualization")
 
     try:
+        if pending_confirmation is not None:
+
+            def confirm_startup() -> None:
+                try:
+                    confirm_running_update(pending_confirmation)
+                    logger.info("Update startup confirmed")
+                except Exception:
+                    logger.exception("Update startup confirmation failed")
+                    app.exit(2)
+
+            QTimer.singleShot(0, confirm_startup)
+
         return app.exec()
     finally:
         try:
