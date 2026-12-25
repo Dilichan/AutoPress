@@ -1,7 +1,11 @@
-from PySide6.QtCore import QPointF, QRectF, Qt
+import logging
+from math import hypot
+
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import (
     QColor,
     QFont,
+    QImage,
     QPainter,
     QPainterPath,
     QPaintEvent,
@@ -12,9 +16,18 @@ from PySide6.QtWidgets import QWidget
 
 from src.core.monitor_geometry import MonitorGeometry
 from src.core.scenario import Scenario, ScenarioAction
-from src.core.scenario_geometry import Rect, TrajectoryIndex, place_label_avoiding_trajectory
+from src.core.scenario_geometry import (
+    OccupiedIndex,
+    Rect,
+    TrajectoryIndex,
+    place_label_avoiding_trajectory,
+)
 from src.core.scenario_layout import ActionGroup, group_actions
 from src.core.scenario_runs import ActionRun, compress_actions
+from src.rendering.multi_dispatcher import MultiRenderDispatcher
+from src.rendering.protocol import RenderRequest
+
+logger = logging.getLogger("autopress")
 
 
 class ScenarioOverlay(QWidget):
@@ -25,9 +38,19 @@ class ScenarioOverlay(QWidget):
         self._monitor: MonitorGeometry | None = None
         self._groups: list[ActionGroup] = []
         self._completed_index = -1
+        self._trajectory_background: QPixmap | None = None
         self._background: QPixmap | None = None
         self._cache_key: tuple[int, int, int, int, float, float] | None = None
         self._rows: list[tuple[ActionRun, int, int]] = []
+        self._dispatcher: MultiRenderDispatcher | None = None
+        self._render_channel: int | None = None
+        self._render_generation: int | None = None
+        self._render_ratio = 1.0
+
+        self._render_timer = QTimer(self)
+        self._render_timer.setInterval(16)
+        self._render_timer.timeout.connect(self._poll_trajectory)
+
         self._font = QFont("Segoe UI", 10)
 
         self.setWindowFlags(
@@ -44,6 +67,96 @@ class ScenarioOverlay(QWidget):
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
         self.hide()
+
+    def attach_dispatcher(
+        self,
+        dispatcher: MultiRenderDispatcher,
+    ) -> None:
+        self.detach_dispatcher()
+
+        channel = dispatcher.register()
+        self._dispatcher = dispatcher
+        self._render_channel = channel
+        self.invalidate_cache()
+
+    def detach_dispatcher(self) -> None:
+        self._render_timer.stop()
+
+        if (
+            self._dispatcher is not None
+            and self._render_channel is not None
+        ):
+            self._dispatcher.unregister(self._render_channel)
+
+        self._dispatcher = None
+        self._render_channel = None
+        self._render_generation = None
+        self.invalidate_cache()
+
+    def _submit_trajectory(self, ratio: float) -> None:
+        dispatcher = self._dispatcher
+        channel = self._render_channel
+        scenario = self._scenario
+
+        if dispatcher is None or channel is None or scenario is None:
+            return
+
+        points = tuple(
+            (local.x(), local.y())
+            for local in map(self.local_point, scenario.trajectory)
+        )
+
+        request = RenderRequest(
+            request_id=channel,
+            width=max(1, self.width()),
+            height=max(1, self.height()),
+            pixel_ratio=ratio,
+            points=points,
+        )
+
+        self._render_ratio = ratio
+        self._render_generation = dispatcher.submit(channel, request)
+        self._render_timer.start()
+
+    def _poll_trajectory(self) -> None:
+        dispatcher = self._dispatcher
+        channel = self._render_channel
+
+        if dispatcher is None or channel is None:
+            self._render_timer.stop()
+            return
+
+        completion = dispatcher.poll(channel)
+
+        if completion is None:
+            return
+
+        if completion.generation != self._render_generation:
+            return
+
+        self._render_timer.stop()
+        self._render_generation = None
+
+        if completion.result is None:
+            logger.error(
+                "Trajectory rendering failed: %s",
+                completion.error,
+            )
+            return
+
+        response = completion.result.response
+
+        image = QImage(
+            response.pixels,
+            response.width,
+            response.height,
+            response.width * 4,
+            QImage.Format.Format_RGBA8888_Premultiplied,
+        ).copy()
+
+        image.setDevicePixelRatio(self._render_ratio)
+        self._trajectory_background = QPixmap.fromImage(image)
+        self.update()
 
     def set_monitor(self, monitor: MonitorGeometry) -> None:
         self._monitor = monitor
@@ -93,6 +206,16 @@ class ScenarioOverlay(QWidget):
             self._groups.append(group)
 
     def invalidate_cache(self) -> None:
+        self._render_timer.stop()
+        self._render_generation = None
+
+        if (
+            self._dispatcher is not None
+            and self._render_channel is not None
+        ):
+            self._dispatcher.invalidate(self._render_channel)
+
+        self._trajectory_background = None
         self._background = None
         self._cache_key = None
         self._rows.clear()
@@ -127,7 +250,10 @@ class ScenarioOverlay(QWidget):
             float(self.logicalDpiY()),
         )
 
-        if self._background is not None and self._cache_key == key:
+        if (
+            self._background is not None
+            and self._cache_key == key
+        ):
             return
 
         self._rows.clear()
@@ -139,13 +265,40 @@ class ScenarioOverlay(QWidget):
         background.setDevicePixelRatio(ratio)
         background.fill(Qt.GlobalColor.transparent)
 
+        self._trajectory_background = None
+
+        if self._dispatcher is not None:
+            try:
+                self._submit_trajectory(ratio)
+            except Exception:
+                logger.exception("Failed to submit trajectory")
+                self._render_timer.stop()
+                self._render_generation = None
+        else:
+            trajectory = QPixmap(background.size())
+            trajectory.setDevicePixelRatio(ratio)
+            trajectory.fill(Qt.GlobalColor.transparent)
+
+            trajectory_painter = QPainter(trajectory)
+
+            try:
+                trajectory_painter.setRenderHint(
+                    QPainter.RenderHint.Antialiasing
+                )
+                trajectory_painter.setFont(self._font)
+                self._draw_trajectory(trajectory_painter)
+            finally:
+                trajectory_painter.end()
+
+            self._trajectory_background = trajectory
+
         painter = QPainter(background)
 
         try:
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             painter.setFont(self._font)
 
-            self._draw_trajectory(painter)
+            self._draw_markers(painter)
             self._draw_groups(painter)
         finally:
             painter.end()
@@ -165,6 +318,9 @@ class ScenarioOverlay(QWidget):
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             painter.setFont(self._font)
 
+            if self._trajectory_background is not None:
+                painter.drawPixmap(0, 0, self._trajectory_background)
+
             if self._background is not None:
                 painter.drawPixmap(0, 0, self._background)
 
@@ -178,20 +334,59 @@ class ScenarioOverlay(QWidget):
         if scenario is None:
             return
 
-        path = QPainterPath()
-
-        if scenario.trajectory:
-            path.moveTo(self.local_point(scenario.trajectory[0]))
-
-            for path_point in scenario.trajectory[1:]:
-                path.lineTo(self.local_point(path_point))
-
         pen = QPen(QColor("#60a5fa"), 2)
         pen.setStyle(Qt.PenStyle.DashLine)
 
-        painter.setPen(pen)
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawPath(path)
+
+        if scenario.trajectory:
+            batch_size = 128
+            dash_period = sum(pen.dashPattern())
+            dash_offset = 0.0
+
+            previous = self.local_point(scenario.trajectory[0])
+            path = QPainterPath()
+            path.moveTo(previous)
+
+            length = 0.0
+            segments = 0
+
+            for path_point in scenario.trajectory[1:]:
+                current = self.local_point(path_point)
+
+                path.lineTo(current)
+
+                length += hypot(
+                    current.x() - previous.x(),
+                    current.y() - previous.y(),
+                )
+
+                previous = current
+                segments += 1
+
+                if segments == batch_size:
+                    pen.setDashOffset(dash_offset)
+                    painter.setPen(pen)
+                    painter.drawPath(path)
+
+                    dash_offset = (
+                        dash_offset + length / pen.widthF()
+                    ) % dash_period
+
+                    path = QPainterPath()
+                    path.moveTo(previous)
+                    length = 0.0
+                    segments = 0
+
+            if segments:
+                pen.setDashOffset(dash_offset)
+                painter.setPen(pen)
+                painter.drawPath(path)
+
+    def _draw_markers(self, painter: QPainter) -> None:
+        scenario = self._scenario
+        if scenario is None:
+            return
 
         for point, color, label in (
             (scenario.start, "#22c55e", "Старт"),
@@ -217,7 +412,7 @@ class ScenarioOverlay(QWidget):
 
     def _draw_groups(self, painter: QPainter) -> None:
         bounds = Rect(0, 0, self.width(), self.height())
-        occupied: list[Rect] = []
+        occupied = OccupiedIndex()
 
         trajectory = (
             [

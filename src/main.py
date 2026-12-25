@@ -294,9 +294,7 @@ def main() -> int:
 
         def apply_settings() -> None:
             updated = dialog.values(settings)
-            scenario_changed = (
-                settings.scenario_visible != updated.scenario_visible
-            )
+            scenario_changed = settings.scenario_visible != updated.scenario_visible
 
             for field, value in updated.overlay.model_dump().items():
                 setattr(settings.overlay, field, value)
@@ -319,6 +317,7 @@ def main() -> int:
             save_timer.start()
 
         save_timer.timeout.connect(save_settings)
+
         def reset_overlay_position() -> None:
             settings.overlay.x = None
             settings.overlay.y = None
@@ -483,8 +482,7 @@ def main() -> int:
                 overlay.toggle_hints()
                 settings_storage.save(settings)
                 logger.info(
-                    "Ctrl+X: Record | Ctrl+B: Play | "
-                    "Ctrl+N: Exact | F12 / Ctrl+Alt+Esc: Stop"
+                    "Ctrl+X: Record | Ctrl+B: Play | Ctrl+N: Exact | F12 / Ctrl+Alt+Esc: Stop"
                 )
 
         except Exception as error:
@@ -598,8 +596,11 @@ def main() -> int:
 
     if conflicts:
         logger.error("Hotkey conflicts: %s", conflicts)
-        manager.unregister()
-        instance.release()
+        try:
+            scenario_overlay.close()
+        finally:
+            manager.unregister()
+            instance.release()
         return 1
 
     tray.set_scenario_visible(settings.scenario_visible)
@@ -629,6 +630,25 @@ def main() -> int:
         logger.info("Application shutdown")
         timer.stop()
         update_timer.stop()
+
+        controller.request_playback_cancel()
+
+        try:
+            controller.emergency_stop()
+        except Exception:
+            logger.exception("Emergency stop during shutdown failed")
+
+        deadline = monotonic() + 5
+
+        while controller.state == AppState.STOPPING:
+            controller.poll()
+
+            if monotonic() >= deadline:
+                logger.error("Input shutdown timeout")
+                break
+
+            sleep(0.01)
+
         update_manager.close()
         update_controller.close()
 
@@ -645,18 +665,6 @@ def main() -> int:
         overlay.close()
         emergency.stop()
         manager.unregister()
-        controller.emergency_stop()
-
-        deadline = monotonic() + 5
-
-        while controller.state == AppState.STOPPING:
-            controller.poll()
-
-            if monotonic() >= deadline:
-                logger.error("Shutdown timeout")
-                break
-
-            sleep(0.01)
 
     app.aboutToQuit.connect(shutdown)
 
@@ -696,6 +704,11 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--gpu-worker"]:
+        from src.rendering.worker import main as gpu_worker_main
+
+        sys.exit(gpu_worker_main())
+
     from src.updates.helper_entry import dispatch_update_helper
 
     helper_result = dispatch_update_helper(sys.argv[1:])
