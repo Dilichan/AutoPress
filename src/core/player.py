@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from threading import Event, Lock
 from time import perf_counter, sleep
@@ -24,8 +25,14 @@ class PlaybackProgress:
 
 
 class MacroPlayer:
-    def __init__(self, backend: InputBackend):
+    def __init__(
+        self,
+        backend: InputBackend,
+        *,
+        seed_source: Callable[[], int] | None = None,
+    ) -> None:
         self.backend = backend
+        self._seed_source = seed_source
         self._stop = Event()
         self._lock = Lock()
         self._state_lock = Lock()
@@ -110,7 +117,11 @@ class MacroPlayer:
                             macro,
                             parameters or PlaybackParameters(),
                             bounds,
-                            seed=generate_variation_seed(),
+                            seed=(
+                                self._seed_source()
+                                if self._seed_source is not None
+                                else generate_variation_seed()
+                            ),
                         )
 
                 with self._state_lock:

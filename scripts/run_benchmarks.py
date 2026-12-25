@@ -8,14 +8,14 @@ from pathlib import Path
 from time import perf_counter
 from typing import Any
 
-from scripts.benchmark_scenario import PATTERNS
+from scripts.benchmark_limits import RENDER_TIMEOUTS, calculate_timeout
+from scripts.benchmark_metadata import collect_metadata
+from scripts.benchmark_scenario import HEIGHT, PATTERNS, PROFILES, SEED, WIDTH
+from src.core.variation_scenario import generate_variation_seed
+from src.rendering.manager import RenderMode
 from src.version import APP_VERSION
 
-TIMEOUTS = {
-    "standard": 180,
-    "heavy": 600,
-    "extreme": 1800,
-}
+TIMEOUTS = RENDER_TIMEOUTS
 
 
 def save_report(path: Path, report: dict) -> None:
@@ -39,10 +39,40 @@ def main() -> int:
         choices=("all", *PATTERNS),
         default="all",
     )
+    parser.add_argument(
+        "--benchmark",
+        choices=("render", "playback", "combined"),
+        default="render",
+    )
     parser.add_argument("--timeout", type=int)
+    parser.add_argument(
+        "--renderer",
+        choices=[mode.value for mode in RenderMode],
+        default="auto",
+    )
+    parser.add_argument(
+        "--entropy-seed",
+        type=int,
+        default=None,
+    )
     args = parser.parse_args()
 
-    timeout = args.timeout or TIMEOUTS[args.profile]
+    entropy_seed = (
+        generate_variation_seed()
+        if args.entropy_seed is None else args.entropy_seed
+    )
+
+    points, actions, updates, cycles = PROFILES[args.profile]
+    nominal_duration = points * 0.001 * cycles
+    timeout = (
+        args.timeout if args.timeout is not None
+        else calculate_timeout(
+            args.profile, args.benchmark, nominal_duration
+        )
+    )
+    requested_backend = (
+        None if args.benchmark == "playback" else args.renderer
+    )
 
     if timeout <= 0:
         parser.error("Timeout must be positive")
@@ -75,6 +105,21 @@ def main() -> int:
         "version": APP_VERSION,
         "timestamp": timestamp,
         "profile": args.profile,
+        "benchmark_schema": 3,
+        "metadata": collect_metadata(),
+        "workload": {
+            "points": points,
+            "actions": actions,
+            "progress_updates": updates,
+            "cycles": cycles,
+            "resolution": [WIDTH, HEIGHT],
+            "geometry_seed": SEED,
+        },
+        "benchmark_type": args.benchmark,
+        "requested_backend": requested_backend,
+        "nominal_duration_seconds": nominal_duration,
+        "entropy_seed": str(entropy_seed),
+        "entropy_seed_policy": "random" if args.entropy_seed is None else "fixed",
         "timeout_seconds": timeout,
         "platform": platform.platform(),
         "processor": platform.processor(),
@@ -90,6 +135,9 @@ def main() -> int:
     print(f"AUTOPRESS PERFORMANCE LAB | {APP_VERSION}")
     print("=" * 64)
     print(f"Profile: {args.profile.upper()}")
+    print(f"Benchmark: {args.benchmark.upper()}")
+    print(f"Renderer: {requested_backend or 'N/A'}")
+    print(f"Entropy seed: {entropy_seed}")
     print(f"Scenarios: {len(patterns)}")
     print(f"Timeout per scenario: {timeout}s")
     print(f"Output: {directory}")
@@ -106,13 +154,7 @@ def main() -> int:
         started = perf_counter()
         log_path = directory / f"{pattern}.log"
 
-        source = (
-            Path("build")
-            / "benchmarks"
-            / f"scenario-{APP_VERSION}-{args.profile}-{pattern}.json"
-        )
-
-        source.unlink(missing_ok=True)
+        source = directory / f"{pattern}.json"
 
         result: dict[str, Any] = {
             "pattern": pattern,
@@ -130,10 +172,18 @@ def main() -> int:
                         sys.executable,
                         "-m",
                         "scripts.benchmark_scenario",
+                        "--benchmark",
+                        args.benchmark,
                         "--profile",
                         args.profile,
                         "--pattern",
                         pattern,
+                        "--renderer",
+                        args.renderer,
+                        "--entropy-seed",
+                        str(entropy_seed),
+                        "--output",
+                        str(source.resolve()),
                     ],
                     stdout=log,
                     stderr=subprocess.STDOUT,
@@ -149,6 +199,17 @@ def main() -> int:
                 )
 
                 result["metrics"] = data["results"][0]
+                metrics = result["metrics"]
+
+                if metrics["benchmark_schema"] != 3:
+                    raise RuntimeError("Benchmark schema mismatch")
+                if metrics["benchmark_type"] != args.benchmark:
+                    raise RuntimeError("Benchmark type mismatch")
+                if metrics["requested_backend"] != requested_backend:
+                    raise RuntimeError("Renderer configuration mismatch")
+                if metrics["entropy_seed"] != str(entropy_seed):
+                    raise RuntimeError("Entropy seed mismatch")
+                metrics["entropy_seed_policy"] = report["entropy_seed_policy"]
                 result["status"] = (
                     "PASS"
                     if result["metrics"]["correctness"] == "PASS"

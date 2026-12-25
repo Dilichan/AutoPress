@@ -21,12 +21,15 @@ from src.core.runtime import (
     install_exception_handlers,
     install_native_diagnostics,
 )
-from src.core.scenario import build_scenario
 from src.core.state import AppState
 from src.storage.settings import AppSettings, SettingsStorage
 from src.ui.macro_library import MacroLibrary
 from src.ui.overlay import Overlay
 from src.ui.overlay_configurator import OverlayConfigurator
+from src.ui.playback_visualization_sync import (
+    PLAYBACK_POLL_INTERVAL_MS,
+    PlaybackVisualizationSync,
+)
 from src.ui.scenario_overlay_manager import ScenarioOverlayManager
 from src.ui.settings_dialog import SettingsDialog
 from src.ui.tray import ApplicationTray
@@ -131,10 +134,9 @@ def main() -> int:
 
     restore_selection()
 
-    rendered_macro = None
+    visualization_sync = PlaybackVisualizationSync(scenario_overlay)
 
     def refresh_scenario() -> None:
-        nonlocal rendered_macro
         if not settings.scenario_visible:
             scenario_overlay.hide()
             return
@@ -159,9 +161,7 @@ def main() -> int:
                 macro = controller.load_selected_macro()
                 progress = -1
 
-            scenario_overlay.set_scenario(build_scenario(macro))
-            rendered_macro = macro
-            scenario_overlay.set_progress(progress)
+            visualization_sync.refresh(macro, progress)
             scenario_overlay.show()
 
         except Exception:
@@ -534,7 +534,7 @@ def main() -> int:
     )
 
     def poll() -> None:
-        nonlocal previous_state, rendered_macro
+        nonlocal previous_state
 
         controller.poll()
         current = controller.state
@@ -547,13 +547,11 @@ def main() -> int:
             and current in playback_states
             and controller.playback_macro is not None
         ):
-            macro = cycle_macro or controller.playback_macro
-
-            if rendered_macro is not macro:
-                scenario_overlay.set_scenario(build_scenario(macro))
-                rendered_macro = macro
-
-            scenario_overlay.set_progress(snapshot.event_index)
+            visualization_sync.update(
+                controller.playback_macro,
+                cycle_macro,
+                snapshot,
+            )
 
         elif previous_state in playback_states and current not in playback_states:
             refresh_scenario()
@@ -648,7 +646,7 @@ def main() -> int:
     tray.show()
 
     timer = QTimer()
-    timer.setInterval(30)
+    timer.setInterval(PLAYBACK_POLL_INTERVAL_MS)
     timer.timeout.connect(poll)
     timer.start()
 

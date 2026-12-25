@@ -13,6 +13,11 @@ import win32process
 from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QApplication
 
+from scripts.benchmark_overlay import (
+    MeasuredScenarioOverlay,
+    wait_for_rendered_frame,
+)
+from scripts.benchmark_rendering import MeasuredRenderManager
 from scripts.benchmark_workload import create_macro, validate_variation
 from src.core.monitor_geometry import MonitorGeometry
 from src.core.playback_diagnostics import compare_macros
@@ -23,10 +28,12 @@ from src.core.variation_scenario import (
     build_variation_scenario,
     generate_variation_seed,
 )
-from src.ui.scenario_overlay import ScenarioOverlay
+from src.rendering.manager import RenderMode
+from src.rendering.multi_dispatcher import MultiRenderDispatcher
 from src.version import APP_VERSION
 
 PROFILES = {
+    "quick": (1_000, 50, 50, 2),
     "standard": (10_000, 500, 500, 5),
     "heavy": (100_000, 5_000, 2_000, 10),
     "extreme": (1_000_000, 50_000, 10_000, 3),
@@ -51,6 +58,7 @@ PATTERNS = (
 WIDTH = 2560
 HEIGHT = 1440
 SEED = 42
+FINGERPRINT_VERSION = 1
 
 
 def require(condition: bool, message: str) -> None:
@@ -203,7 +211,7 @@ def create_scenario(
     )
 
 
-class ProfiledOverlay(ScenarioOverlay):
+class ProfiledOverlay(MeasuredScenarioOverlay):
     def __init__(self) -> None:
         super().__init__()
         self.timings: dict[str, list[float]] = {
@@ -247,8 +255,13 @@ def benchmark(
     updates: int,
     rebuilds: int,
     pattern: str,
+    render_mode: RenderMode = RenderMode.AUTO,
+    entropy_seed: int | None = None,
 ) -> dict[str, object]:
     overlay = ProfiledOverlay()
+    manager = MeasuredRenderManager(mode=render_mode)
+    dispatcher = MultiRenderDispatcher(manager)
+    overlay.attach_dispatcher(dispatcher)
     overlay.resize(WIDTH, HEIGHT)
     overlay.set_monitor(
         MonitorGeometry(
@@ -282,6 +295,13 @@ def benchmark(
     scenario_build_times: list[float] = []
     cycle_diagnostics: list[dict[str, object]] = []
     fingerprints: set[str] = set()
+    paint_samples: list[dict[str, object]] = []
+    delivery_samples: list[dict[str, object]] = []
+    entropy_root = (
+        generate_variation_seed()
+        if entropy_seed is None else entropy_seed
+    )
+    entropy_rng = Random(entropy_root)
 
     try:
         original = create_macro(
@@ -292,7 +312,7 @@ def benchmark(
         total_events = len(original.events)
 
         for cycle in range(rebuilds):
-            seed = None if exact else generate_variation_seed()
+            seed = None if exact else entropy_rng.getrandbits(128)
 
             tick = perf_counter()
 
@@ -329,7 +349,9 @@ def benchmark(
             )
 
             fingerprint = sha256(
-                actual.model_dump_json().encode("utf-8")
+                actual.model_dump_json(
+                    exclude={"id", "created_at"}
+                ).encode("utf-8")
             ).hexdigest()
 
             if not exact:
@@ -361,11 +383,17 @@ def benchmark(
                 flush=True,
             )
 
+            overlay.reset_measurements()
+            frame_started = perf_counter()
             grouping_started = perf_counter()
             overlay.set_scenario(scenario)
             grouping.append((perf_counter() - grouping_started) * 1000)
 
-            rendering.append(measure(overlay._ensure_cache))
+            overlay.show()
+            wait_for_rendered_frame(app, overlay)
+            rendering.append((perf_counter() - frame_started) * 1000)
+            trajectory_background = overlay._trajectory_background
+            require(trajectory_background is not None, "Trajectory cache missing")
 
             background = overlay._background
 
@@ -387,7 +415,6 @@ def benchmark(
 
                 def update(index: int = index) -> None:
                     overlay.set_progress(index)
-                    overlay.repaint()
                     app.processEvents()
 
                 progress.append(measure(update))
@@ -396,6 +423,10 @@ def benchmark(
                     overlay._background is background,
                     "Progress invalidated background cache",
                 )
+                require(
+                    overlay._trajectory_background is trajectory_background,
+                    "Progress invalidated trajectory cache",
+                )
 
             require(
                 overlay._completed_index == total_events - 1,
@@ -403,10 +434,20 @@ def benchmark(
             )
 
             overlay.reset_progress()
+            app.processEvents()
 
             require(
                 overlay._completed_index == -1,
                 "Progress reset failed",
+            )
+
+            paint_samples.extend(
+                {"cycle": cycle + 1, **asdict(sample)}
+                for sample in overlay.paint_samples
+            )
+            delivery_samples.extend(
+                {"cycle": cycle + 1, **asdict(sample)}
+                for sample in overlay.delivery_samples
             )
 
             memory_history.append({
@@ -416,7 +457,7 @@ def benchmark(
             })
 
             print(
-                f"  trajectory={overlay.timings['trajectory'][-1]:.2f} ms | "
+                f"  trajectory={manager.samples()[-1].elapsed_ms:.2f} ms | "
                 f"groups={overlay.timings['groups'][-1]:.2f} ms",
                 flush=True,
             )
@@ -428,10 +469,18 @@ def benchmark(
             )
 
         elapsed = perf_counter() - started
+        cpu_elapsed = process_time() - cpu_started
 
         return {
             "pattern": pattern,
-            "benchmark_schema": 2,
+            "benchmark_schema": 3,
+            "requested_backend": render_mode.value,
+            "entropy_seed": str(entropy_root),
+            "entropy_seed_policy": "random" if entropy_seed is None else "fixed",
+            "render_samples": [asdict(s) for s in manager.samples()],
+            "fingerprint_version": FINGERPRINT_VERSION,
+            "paint_samples": paint_samples,
+            "delivery_samples": delivery_samples,
             "mode": "exact" if exact else "variation",
             "total_events": total_events,
             "trajectory_points": len(scenario.trajectory),
@@ -462,18 +511,20 @@ def benchmark(
             },
             "memory_history": memory_history,
             "cpu_core_percent": round(
-                (process_time() - cpu_started) / max(elapsed, 0.001) * 100,
+                cpu_elapsed / max(elapsed, 0.001) * 100,
                 2,
             ),
             "memory_before": before,
             "memory_after": memory_mb(),
             "elapsed_seconds": round(elapsed, 3),
-            "cpu_seconds": round(process_time() - cpu_started, 3),
+            "cpu_seconds": round(cpu_elapsed, 6),
             "correctness": "PASS",
         }
 
     finally:
+        overlay.detach_dispatcher()
         overlay.close()
+        require(dispatcher.close(10), "Dispatcher shutdown failed")
         overlay.deleteLater()
         app.processEvents()
 
@@ -490,6 +541,22 @@ def main() -> None:
         choices=("all", *PATTERNS),
         default="all",
     )
+    parser.add_argument(
+        "--renderer",
+        choices=[mode.value for mode in RenderMode],
+        default="auto",
+    )
+    parser.add_argument(
+        "--entropy-seed",
+        type=int,
+        default=None,
+    )
+    parser.add_argument(
+        "--benchmark",
+        choices=("render", "playback", "combined"),
+        default="render",
+    )
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
 
     points, actions, updates, rebuilds = PROFILES[args.profile]
@@ -500,12 +567,40 @@ def main() -> None:
         else [args.pattern]
     )
 
-    app = QApplication([])
+    from scripts.benchmark_combined import CombinedPlayback
+    from scripts.benchmark_playback import benchmark_playback
+
+    app = None if args.benchmark == "playback" else QApplication([])
     results = []
 
     for pattern in patterns:
-        result = benchmark(
-            app, points, actions, updates, rebuilds, pattern
+        if args.benchmark == "render":
+            assert app is not None
+            result = benchmark(
+                app, points, actions, updates, rebuilds, pattern,
+                RenderMode(args.renderer),
+                args.entropy_seed,
+            )
+        else:
+            combined = (
+                CombinedPlayback(
+                    app, WIDTH, HEIGHT, RenderMode(args.renderer)
+                )
+                if app is not None else None
+            )
+            try:
+                result = benchmark_playback(
+                    points, actions, rebuilds, pattern,
+                    args.entropy_seed, combined,
+                )
+            finally:
+                if combined is not None:
+                    combined.close()
+
+        result["benchmark_type"] = args.benchmark
+        result["requested_backend"] = (
+            None if args.benchmark == "playback"
+            else args.renderer
         )
         results.append(result)
         print(json.dumps(result, indent=2), flush=True)
@@ -521,14 +616,18 @@ def main() -> None:
     directory = Path("build") / "benchmarks"
     directory.mkdir(parents=True, exist_ok=True)
 
-    path = directory / (
-        f"scenario-{APP_VERSION}-{args.profile}-{args.pattern}.json"
+    path = args.output or directory / (
+        f"scenario-{APP_VERSION}-{args.profile}-{args.pattern}-"
+        f"{args.renderer}-{args.benchmark}.json"
     )
+    path.parent.mkdir(parents=True, exist_ok=True)
 
-    path.write_text(
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(
         json.dumps(report, indent=2),
         encoding="utf-8",
     )
+    temporary.replace(path)
 
     print(f"Report: {path}")
     print("Correctness checks: PASS")
