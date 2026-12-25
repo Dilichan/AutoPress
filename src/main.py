@@ -61,7 +61,8 @@ def main() -> int:
         logger.info("Process priority: ABOVE_NORMAL")
     except Exception:
         logger.exception("Failed to set process priority")
-    if getattr(sys, "frozen", False) and "--confirm-update" not in sys.argv[1:]:
+    protected_installation = supports_self_update()
+    if protected_installation and "--confirm-update" not in sys.argv[1:]:
         from src.updates.startup_recovery import recover_on_startup
 
         try:
@@ -109,7 +110,7 @@ def main() -> int:
     update_controller = UpdateController(
         APP_VERSION,
         root / "updates",
-        allow_download=update_available and supports_self_update(),
+        allow_download=update_available and protected_installation,
     )
 
     overlay = Overlay(settings.overlay)
