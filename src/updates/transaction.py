@@ -26,12 +26,14 @@ class TransactionFile(BaseModel):
 class InstallTransaction(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: Literal[2]
+    schema_version: Literal[2, 3]
     transaction_id: str = Field(pattern=r"^[0-9a-f]{32}$")
     state: TransactionState
 
     current_version: str
     target_version: str
+
+    update_name: str | None = Field(default=None, pattern=r"^update-[0-9a-f]{32}\.part$")
 
     installation: InstallIdentity
 
@@ -50,6 +52,12 @@ class InstallTransaction(BaseModel):
 
     @model_validator(mode="after")
     def validate_transaction(self) -> "InstallTransaction":
+        if self.schema_version == 3 and self.update_name is None:
+            raise ValueError("Signed update reference is required")
+
+        if self.schema_version == 2 and self.update_name is not None:
+            raise ValueError("Unexpected update reference")
+
         if not is_newer(self.target_version, self.current_version):
             raise ValueError("Target version must be newer")
 

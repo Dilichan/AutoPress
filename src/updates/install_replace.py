@@ -8,6 +8,7 @@ from src.updates.install_target import (
     open_install_directory,
     validate_install_handle,
 )
+from src.updates.install_verification import verify_transaction_package
 from src.updates.mutex import update_mutex
 from src.updates.native_fs import (
     open_relative_binary_file,
@@ -48,6 +49,7 @@ def replace_prepared_files(
         with open_update_storage(updater_write_sharing=True) as (_, handles):
             journal = handles["updater"]
             transaction = load_transaction(journal, transaction_id)
+            verify_transaction_package(transaction, handles["updates"])
 
             if transaction.state != TransactionState.PREPARED:
                 raise UpdateSecurityError("Invalid transaction state")

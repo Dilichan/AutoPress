@@ -81,7 +81,8 @@ def prepare_installation(
                         original_digest = calculate_digest(original)
 
                         transaction = InstallTransaction(
-                            schema_version=2,
+                            schema_version=3,
+                            update_name=update_name,
                             transaction_id=uuid4().hex,
                             state=TransactionState.PREPARED,
                             current_version=current_version,
