@@ -32,12 +32,8 @@ class Overlay(QWidget):
             | Qt.WindowType.WindowDoesNotAcceptFocus
         )
 
-        self.setAttribute(
-            Qt.WidgetAttribute.WA_ShowWithoutActivating
-        )
-        self.setAttribute(
-            Qt.WidgetAttribute.WA_TranslucentBackground
-        )
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
 
         self.setWindowOpacity(settings.opacity)
 
@@ -63,9 +59,7 @@ class Overlay(QWidget):
         self.selected_label = QLabel()
         self.selected_label.setTextFormat(Qt.TextFormat.PlainText)
         self.selected_label.setWordWrap(True)
-        self.selected_label.setStyleSheet(
-            "color: #93b4ed; font-weight: 500;"
-        )
+        self.selected_label.setStyleSheet("color: #93b4ed; font-weight: 500;")
         self.selected_label.hide()
         self.details = QLabel()
         self.details.setWordWrap(True)
@@ -106,10 +100,7 @@ class Overlay(QWidget):
 
     def restore_position(self) -> None:
         screen = next(
-            (
-                item for item in QApplication.screens()
-                if item.name() == self.settings.monitor
-            ),
+            (item for item in QApplication.screens() if item.name() == self.settings.monitor),
             QApplication.primaryScreen(),
         )
 
@@ -172,7 +163,7 @@ class Overlay(QWidget):
 
         elif self._state == AppState.PLAYING:
             title = f"PLAY   Воспроизведение   {timestamp}"
-            details = "Ctrl+B  Остановить\nF12  Аварийная остановка"
+            details = "Ctrl+B  Остановить\nF12  Аварийная остановка\nCtrl+Alt+V  Визуализация"
             color = "#4ade80"
 
         elif self._state == AppState.SELECTING_MACRO:
@@ -203,7 +194,7 @@ class Overlay(QWidget):
 
         elif self._state == AppState.ERROR:
             title = "Ошибка"
-            details = "Подробности в консоли"
+            details = "Подробности в журналах приложения"
             color = "#f87171"
 
         else:
@@ -216,6 +207,9 @@ class Overlay(QWidget):
                     "Ctrl+M  Библиотека макросов\n"
                     "Ctrl+Alt+O  Настройка оверлея\n"
                     "Ctrl+Alt+H  Скрыть оверлей\n"
+                    "Ctrl+Alt+V  Визуализация сценария\n"
+                    "F12  Аварийная остановка\n"
+                    "Ctrl+Alt+Esc  Аварийная остановка\n"
                     "Ctrl+Alt+Q  Выход\n"
                     "Ctrl+H  Свернуть подсказки"
                 )
@@ -223,15 +217,10 @@ class Overlay(QWidget):
                 details = "Ctrl+H  Показать подсказки"
 
         self.heading.setText(title)
-        self.heading.setStyleSheet(
-            f"color: {color}; font-weight: 600;"
-        )
+        self.heading.setStyleSheet(f"color: {color}; font-weight: 600;")
         self.details.setText(details)
 
         self.adjustSize()
 
         active = self._state != AppState.IDLE
         self.setVisible(self.settings.visible or active)
-
-
-

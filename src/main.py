@@ -219,7 +219,15 @@ def main() -> int:
                 return
 
             if action == HotkeyAction.SCENARIO_VISIBILITY:
+                if controller.state not in (
+                    AppState.IDLE,
+                    AppState.PLAYING,
+                    AppState.STOPPING,
+                ):
+                    return
+
                 settings.scenario_visible = not settings.scenario_visible
+                tray.set_scenario_visible(settings.scenario_visible)
                 refresh_scenario()
                 settings_storage.save(settings)
                 return
@@ -337,6 +345,7 @@ def main() -> int:
         instance.release()
         return 1
 
+    tray.set_scenario_visible(settings.scenario_visible)
     tray.show()
 
     timer = QTimer()
