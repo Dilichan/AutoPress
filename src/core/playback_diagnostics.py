@@ -7,6 +7,8 @@ from src.core.events import (
     MouseWheelEvent,
 )
 
+from src.core.screen_bounds import ScreenBounds
+
 POSITION_EVENTS = (MouseMoveEvent, MouseButtonEvent, MouseWheelEvent)
 
 
@@ -18,17 +20,22 @@ class PlaybackDiagnostics:
     max_time_delta_ms: float
     duration_delta_ms: float
     max_interval_delta_ms: float = 0.0
+    adapted_points: int = 0
+    max_adaptation_delta_px: int = 0
 
 
 def compare_macros(
     original: Macro,
     actual: Macro,
+    bounds: ScreenBounds | None = None,
 ) -> PlaybackDiagnostics:
     if len(original.events) != len(actual.events):
         raise ValueError("Event count mismatch")
 
     changed = 0
     position_delta = 0
+    adapted_points = 0
+    adaptation_delta = 0
     time_delta = 0.0
     interval_delta = 0.0
     previous_before = 0.0
@@ -53,10 +60,23 @@ def compare_macros(
         previous_after = after.time
 
         if isinstance(before, POSITION_EVENTS) and isinstance(after, POSITION_EVENTS):
+            base_x, base_y = before.x, before.y
+
+            if bounds is not None:
+                base_x, base_y = bounds.clamp(base_x, base_y)
+
+                if (base_x, base_y) != (before.x, before.y):
+                    adapted_points += 1
+                    adaptation_delta = max(
+                        adaptation_delta,
+                        abs(base_x - before.x),
+                        abs(base_y - before.y),
+                    )
+
             position_delta = max(
                 position_delta,
-                abs(after.x - before.x),
-                abs(after.y - before.y),
+                abs(after.x - base_x),
+                abs(after.y - base_y),
             )
 
     return PlaybackDiagnostics(
@@ -66,4 +86,6 @@ def compare_macros(
         max_time_delta_ms=time_delta * 1000,
         duration_delta_ms=(actual.duration - original.duration) * 1000,
         max_interval_delta_ms=interval_delta * 1000,
+        adapted_points=adapted_points,
+        max_adaptation_delta_px=adaptation_delta,
     )

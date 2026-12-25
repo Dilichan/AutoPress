@@ -40,14 +40,12 @@ def build_variation_scenario(
             event,
             (MouseMoveEvent, MouseButtonEvent, MouseWheelEvent),
         ):
-            if not bounds.contains(event.x, event.y):
-                raise ValueError("Original position outside screen")
-
+            base_x, base_y = bounds.clamp(event.x, event.y)
             limit = parameters.position_px
 
             x, y = bounds.clamp(
-                event.x + rng.randint(-limit, limit),
-                event.y + rng.randint(-limit, limit),
+                base_x + rng.randint(-limit, limit),
+                base_y + rng.randint(-limit, limit),
             )
 
             target["x"] = x

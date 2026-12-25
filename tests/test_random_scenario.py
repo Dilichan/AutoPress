@@ -166,3 +166,35 @@ def test_random_scenario_playback() -> None:
     assert original.model_dump() == snapshot
     assert progress.event_index == 1
     assert backend.release_count >= 1
+
+
+def test_variation_outside_screen_coordinates():
+    original = Macro(
+        duration=1.0,
+        events=[
+            MouseMoveEvent(time=0.0, x=-523, y=514),
+            MouseMoveEvent(time=0.2, x=3001, y=700),
+            MouseMoveEvent(time=0.4, x=1000, y=-169),
+            MouseMoveEvent(time=0.6, x=1000, y=1556),
+        ],
+    )
+
+    snapshot = original.model_dump()
+    bounds = ScreenBounds(0, 0, 2560, 1440)
+    parameters = PlaybackParameters(5, 0.3)
+
+    for seed in range(10):
+        scenario = build_variation_scenario(
+            original, parameters, bounds, seed
+        )
+
+        for before, after in zip(
+            original.events, scenario.events, strict=True
+        ):
+            base_x, base_y = bounds.clamp(before.x, before.y)
+
+            assert bounds.contains(after.x, after.y)
+            assert abs(after.x - base_x) <= 5
+            assert abs(after.y - base_y) <= 5
+
+    assert original.model_dump() == snapshot

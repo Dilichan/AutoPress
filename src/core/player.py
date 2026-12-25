@@ -100,6 +100,7 @@ class MacroPlayer:
             while not self._stop.is_set():
                 cycle += 1
                 cycle_macro = macro
+                bounds = None
 
                 if mode is PlaybackMode.VARIATION:
                     bounds = self.backend.screen_bounds()
@@ -116,16 +117,19 @@ class MacroPlayer:
                     self._cycle_macro = cycle_macro
                     self._progress = PlaybackProgress(cycle, -1, total)
 
-                diagnostics = compare_macros(macro, cycle_macro)
+                diagnostics = compare_macros(macro, cycle_macro, bounds=bounds)
 
                 logger.info(
                     "Playback cycle=%d mode=%s changed=%d/%d "
+                    "adapted_points=%d adaptation_delta=%dpx "
                     "position_delta=%dpx time_delta=%.6fms "
                     "interval_delta=%.6fms duration_delta=%+.6fms",
                     cycle,
                     mode.value,
                     diagnostics.changed_events,
                     diagnostics.total_events,
+                    diagnostics.adapted_points,
+                    diagnostics.max_adaptation_delta_px,
                     diagnostics.max_position_delta_px,
                     diagnostics.max_time_delta_ms,
                     diagnostics.max_interval_delta_ms,
