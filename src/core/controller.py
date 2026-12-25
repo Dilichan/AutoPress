@@ -4,7 +4,11 @@ from threading import Event, Thread
 from src.backends.hook_worker import HookWorker
 from src.backends.keyboard_state import wait_for_modifier_release
 from src.backends.sendinput import SendInputBackend
-from src.core.event_filter import remove_service_hotkeys, remove_unmatched_releases
+from src.core.event_filter import (
+    remove_service_hotkeys,
+    remove_trailing_modifiers,
+    remove_unmatched_releases,
+)
 from src.core.player import MacroPlayer
 from src.core.recorder import MacroRecorder
 from src.core.state import AppState, StateMachine
@@ -55,6 +59,8 @@ class ApplicationController:
                 raise RuntimeError("Recording failed") from self.hooks.error
 
             macro = remove_unmatched_releases(remove_service_hotkeys(self.recorder.stop()))
+
+            macro = remove_trailing_modifiers(macro)
 
             if macro.events:
                 self.selected_macro = self.storage.save(macro)

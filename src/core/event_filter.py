@@ -88,3 +88,17 @@ def remove_unmatched_releases(macro: Macro) -> Macro:
         result.append(event)
 
     return macro.model_copy(update={"events": result})
+
+
+def remove_trailing_modifiers(macro: Macro) -> Macro:
+    events = macro.events.copy()
+
+    while events:
+        event = events[-1]
+
+        if isinstance(event, KeyboardEvent) and event.vk in MODIFIER_KEYS and event.pressed:
+            events.pop()
+        else:
+            break
+
+    return macro.model_copy(update={"events": events})
