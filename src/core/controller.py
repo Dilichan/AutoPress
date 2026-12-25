@@ -2,6 +2,7 @@ from pathlib import Path
 from threading import Event, Thread
 
 from src.backends.hook_worker import HookWorker
+from src.backends.keyboard_state import wait_for_modifier_release
 from src.backends.sendinput import SendInputBackend
 from src.core.event_filter import remove_service_hotkeys, remove_unmatched_releases
 from src.core.player import MacroPlayer
@@ -94,6 +95,9 @@ class ApplicationController:
 
         def run() -> None:
             try:
+                if not wait_for_modifier_release(self._cancel):
+                    return
+
                 self.player.play(
                     macro,
                     repeat=repeat,
