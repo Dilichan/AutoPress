@@ -81,3 +81,27 @@ def signal_ready(transaction_id: str) -> None:
         win32event.SetEvent(handle)
     finally:
         win32api.CloseHandle(handle)
+
+
+def approval_event_id(transaction_id: str) -> str:
+    import hashlib
+
+    journal_name(transaction_id)
+    return hashlib.sha256(f"approval:{transaction_id}".encode("ascii")).hexdigest()[:32]
+
+
+def wait_for_approval(transaction_id: str) -> bool:
+    require_elevation()
+
+    handle = win32event.OpenEvent(
+        0x00120000,
+        False,
+        ready_event_name(approval_event_id(transaction_id)),
+    )
+
+    try:
+        validate_ready_event(handle)
+        signal_ready(transaction_id)
+        return wait_until_ready(handle, timeout_ms=60000)
+    finally:
+        win32api.CloseHandle(handle)
