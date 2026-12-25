@@ -22,6 +22,7 @@ class AppSettings(BaseModel):
     selected_macro: str | None = None
     repeat_playback: bool = True
     scenario_visible: bool = False
+    auto_check_updates: bool = True
 
 
 class SettingsStorage:

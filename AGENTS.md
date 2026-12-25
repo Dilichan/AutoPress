@@ -127,3 +127,23 @@
 - Archive previous executable versions locally.
 - Never commit build artifacts or profiling output.
 - Document unverified platform configurations and known limitations.
+
+## Automatic updates
+- Use the official Dilichan/AutoPress GitHub repository.
+- Check for stable releases only.
+- Perform network requests outside the UI thread.
+- Start automatic checks only while the application is idle.
+- Defer notifications until recording and playback are inactive.
+- Allow users to disable automatic update checks.
+- Keep manual update checks available.
+- Require explicit consent before downloading and installing updates.
+- Verify signed release manifests using an embedded public key.
+- Verify executable size and SHA-256 before installation.
+- Never execute unverified update files.
+- Restrict download sources and validate redirects.
+- Never store private signing keys in the repository.
+- Preserve recordings and user settings during updates.
+- Support recovery from failed executable replacement.
+- Do not automatically replace development builds.
+- Keep recording and playback available without internet access.
+- Test update logic without requiring network access.
