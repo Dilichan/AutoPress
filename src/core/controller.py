@@ -90,7 +90,10 @@ class ApplicationController:
             raise RuntimeError("No macro selected")
 
         return remove_unmatched_releases(
-            remove_service_hotkeys(self.storage.load(self.selected_macro))
+            remove_service_hotkeys(
+                self.storage.load(self.selected_macro),
+                preserve_exact_shortcut=True,
+            )
         )
 
     def start_playback(
