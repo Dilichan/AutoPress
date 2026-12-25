@@ -93,3 +93,37 @@
 - Release all simulated keys and mouse buttons after cancellation.
 - Do not capture keyboard input outside explicitly activated recording sessions.
 - Emergency monitoring must not store keyboard events.
+
+## Scenario visualization
+- Keep scenario visualization independent from input playback.
+- Never modify recorded events during visualization.
+- Preserve original action numbers and playback event indices.
+- Compress repeated actions for display only.
+- Use click-through windows without stealing focus.
+- Keep action labels separated whenever screen space permits.
+- Report actions that cannot fit on the screen.
+- Separate native desktop coordinates from logical UI coordinates.
+- Assign actions to monitors before spatial grouping.
+- Preserve playback progress during display configuration changes.
+
+## Performance
+- Cache static scenario graphics.
+- Do not rebuild static graphics during ordinary progress updates.
+- Use spatial indexing for trajectory collision detection.
+- Preserve exact geometric intersection checks.
+- Benchmark significant rendering changes.
+- Target initial rendering below 500 ms for the reference benchmark.
+- Target average progress updates below 16.7 ms.
+- Do not sacrifice playback accuracy for rendering performance.
+
+## Release management
+- Keep application version centralized in src/version.py.
+- Maintain README.md and CHANGELOG.md.
+- Run lint, type checks and automated tests before building.
+- Build releases using build.ps1.
+- Verify executable metadata and UAC requirements.
+- Preserve compatibility with previously saved macros.
+- Verify packaged execution before creating a release tag.
+- Archive previous executable versions locally.
+- Never commit build artifacts or profiling output.
+- Document unverified platform configurations and known limitations.
