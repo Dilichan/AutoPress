@@ -10,6 +10,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QWidget
 
+from src.core.monitor_geometry import MonitorGeometry
 from src.core.scenario import Scenario
 from src.core.scenario_geometry import Rect, place_label_avoiding_trajectory
 from src.core.scenario_layout import ActionGroup, group_actions
@@ -21,6 +22,7 @@ class ScenarioOverlay(QWidget):
         super().__init__()
 
         self._scenario: Scenario | None = None
+        self._monitor: MonitorGeometry | None = None
         self._groups: list[ActionGroup] = []
         self._completed_index = -1
         self._background: QPixmap | None = None
@@ -43,6 +45,10 @@ class ScenarioOverlay(QWidget):
 
         self.hide()
 
+    def set_monitor(self, monitor: MonitorGeometry) -> None:
+        self._monitor = monitor
+        self.invalidate_cache()
+
     def set_scenario(self, scenario: Scenario) -> None:
         self._scenario = scenario
         self._groups = group_actions(scenario)
@@ -64,6 +70,9 @@ class ScenarioOverlay(QWidget):
         self.set_progress(-1)
 
     def local_point(self, point: tuple[int, int]) -> QPointF:
+        if self._monitor is not None:
+            return QPointF(*self._monitor.to_local(point))
+
         return QPointF(
             point[0] - self.x(),
             point[1] - self.y(),
@@ -154,6 +163,9 @@ class ScenarioOverlay(QWidget):
             if point is None:
                 continue
 
+            if self._monitor is not None and not self._monitor.contains(point):
+                continue
+
             position = self.local_point(point)
 
             painter.setPen(QPen(QColor("#ffffff"), 1))
@@ -171,7 +183,10 @@ class ScenarioOverlay(QWidget):
         occupied: list[Rect] = []
 
         trajectory = (
-            [(x - self.x(), y - self.y()) for x, y in self._scenario.trajectory]
+            [
+                (round(local.x()), round(local.y()))
+                for local in map(self.local_point, self._scenario.trajectory)
+            ]
             if self._scenario is not None
             else []
         )
@@ -180,6 +195,13 @@ class ScenarioOverlay(QWidget):
         hidden = 0
 
         for group in self._groups:
+            if self._monitor is not None:
+                if group.position is None:
+                    if not self._monitor.primary:
+                        continue
+                elif not self._monitor.contains(group.position):
+                    continue
+
             if group.position is None:
                 anchor = (20, 20)
             else:

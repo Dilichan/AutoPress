@@ -23,7 +23,7 @@ from src.storage.settings import AppSettings, SettingsStorage
 from src.ui.macro_library import MacroLibrary
 from src.ui.overlay import Overlay
 from src.ui.overlay_configurator import OverlayConfigurator
-from src.ui.scenario_overlay import ScenarioOverlay
+from src.ui.scenario_overlay_manager import ScenarioOverlayManager
 from src.ui.tray import ApplicationTray
 from src.version import APP_NAME, APP_VERSION
 
@@ -67,7 +67,7 @@ def main() -> int:
         settings = AppSettings()
 
     overlay = Overlay(settings.overlay)
-    scenario_overlay = ScenarioOverlay()
+    scenario_overlay = ScenarioOverlayManager()
 
     library: MacroLibrary | None = None
 
@@ -104,13 +104,6 @@ def main() -> int:
                 macro = controller.load_selected_macro()
                 progress = -1
 
-            screen = app.primaryScreen()
-
-            if screen is None:
-                scenario_overlay.hide()
-                return
-
-            scenario_overlay.setGeometry(screen.geometry())
             scenario_overlay.set_scenario(build_scenario(macro))
             scenario_overlay.set_progress(progress)
             scenario_overlay.show()
@@ -266,8 +259,8 @@ def main() -> int:
                 if controller.state == AppState.IDLE:
                     restore_selection()
                     controller.start_playback(repeat=settings.repeat_playback)
-                    refresh_scenario()
                     emergency.start()
+                    refresh_scenario()
                 elif controller.state == AppState.PLAYING:
                     controller.stop_playback()
 
