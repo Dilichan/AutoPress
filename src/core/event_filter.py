@@ -1,4 +1,4 @@
-from src.core.events import InputEvent, KeyboardEvent, Macro
+from src.core.events import InputEvent, KeyboardEvent, Macro, MouseButtonEvent
 from src.core.hotkeys import DEFAULT_HOTKEYS
 
 MODIFIER_KEYS = {
@@ -51,8 +51,7 @@ def remove_service_hotkeys(macro: Macro) -> Macro:
             modifiers |= MODIFIER_KEYS[key]
 
         if event.pressed and any(
-            hotkey.vk == vk and hotkey.modifiers == modifiers
-            for hotkey in DEFAULT_HOTKEYS
+            hotkey.vk == vk and hotkey.modifiers == modifiers for hotkey in DEFAULT_HOTKEYS
         ):
             suppressed.add(vk)
             continue
@@ -61,3 +60,31 @@ def remove_service_hotkeys(macro: Macro) -> Macro:
 
     return macro.model_copy(update={"events": result})
 
+
+def remove_unmatched_releases(macro: Macro) -> Macro:
+    keys: set[tuple[int, int, bool]] = set()
+    buttons: set[str] = set()
+    result: list[InputEvent] = []
+
+    for event in macro.events:
+        if isinstance(event, KeyboardEvent):
+            identity = (event.vk, event.scan, event.extended)
+
+            if event.pressed:
+                keys.add(identity)
+            elif identity in keys:
+                keys.remove(identity)
+            else:
+                continue
+
+        elif isinstance(event, MouseButtonEvent):
+            if event.pressed:
+                buttons.add(event.button)
+            elif event.button in buttons:
+                buttons.remove(event.button)
+            else:
+                continue
+
+        result.append(event)
+
+    return macro.model_copy(update={"events": result})

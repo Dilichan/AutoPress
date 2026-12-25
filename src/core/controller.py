@@ -3,7 +3,7 @@ from threading import Event, Thread
 
 from src.backends.hook_worker import HookWorker
 from src.backends.sendinput import SendInputBackend
-from src.core.event_filter import remove_service_hotkeys
+from src.core.event_filter import remove_service_hotkeys, remove_unmatched_releases
 from src.core.player import MacroPlayer
 from src.core.recorder import MacroRecorder
 from src.core.state import AppState, StateMachine
@@ -53,7 +53,7 @@ class ApplicationController:
             if self.hooks.error is not None:
                 raise RuntimeError("Recording failed") from self.hooks.error
 
-            macro = remove_service_hotkeys(self.recorder.stop())
+            macro = remove_unmatched_releases(remove_service_hotkeys(self.recorder.stop()))
 
             if macro.events:
                 self.selected_macro = self.storage.save(macro)
@@ -81,7 +81,9 @@ class ApplicationController:
         if self.state != AppState.IDLE:
             raise RuntimeError("Application is busy")
 
-        macro = remove_service_hotkeys(self.storage.load(self.selected_macro))
+        macro = remove_unmatched_releases(
+            remove_service_hotkeys(self.storage.load(self.selected_macro))
+        )
 
         if not macro.events:
             raise RuntimeError("Macro is empty")
@@ -133,9 +135,7 @@ class ApplicationController:
             self.machine.transition(AppState.STOPPING)
 
         if self.state == AppState.STOPPING:
-            self.machine.transition(
-                AppState.ERROR if self.last_error else AppState.IDLE
-            )
+            self.machine.transition(AppState.ERROR if self.last_error else AppState.IDLE)
 
     def emergency_stop(self) -> None:
         if self.state == AppState.RECORDING:
@@ -161,4 +161,3 @@ class ApplicationController:
 
             self.last_error = None
             self.machine.transition(AppState.IDLE)
-
