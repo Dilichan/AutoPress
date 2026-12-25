@@ -1,4 +1,4 @@
-﻿from pathlib import Path
+from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -18,11 +18,10 @@ class AppSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     schema_version: int = 1
-    overlay: OverlaySettings = Field(
-        default_factory=OverlaySettings
-    )
+    overlay: OverlaySettings = Field(default_factory=OverlaySettings)
     selected_macro: str | None = None
     repeat_playback: bool = True
+    scenario_visible: bool = False
 
 
 class SettingsStorage:
@@ -35,9 +34,7 @@ class SettingsStorage:
             self.save(settings)
             return settings
 
-        return AppSettings.model_validate_json(
-            self.path.read_text(encoding="utf-8")
-        )
+        return AppSettings.model_validate_json(self.path.read_text(encoding="utf-8"))
 
     def save(self, settings: AppSettings) -> None:
         self.path.parent.mkdir(
@@ -51,5 +48,3 @@ class SettingsStorage:
             encoding="utf-8",
         )
         temporary.replace(self.path)
-
-

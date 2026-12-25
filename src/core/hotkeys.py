@@ -8,6 +8,7 @@ class HotkeyAction(StrEnum):
     RECORD = "record"
     PLAY = "play"
     HELP = "help"
+    SCENARIO_VISIBILITY = "scenario_visibility"
     MACROS = "macros"
     OVERLAY_SETTINGS = "overlay_settings"
     OVERLAY_VISIBILITY = "overlay_visibility"
@@ -24,6 +25,12 @@ class Hotkey:
 
 
 DEFAULT_HOTKEYS = (
+    Hotkey(
+        HotkeyAction.SCENARIO_VISIBILITY,
+        api.MOD_CONTROL | api.MOD_ALT,
+        0x56,
+        "Ctrl+Alt+V",
+    ),
     Hotkey(HotkeyAction.EXIT, api.MOD_CONTROL | api.MOD_ALT, 0x51, "Ctrl+Alt+Q"),
     Hotkey(HotkeyAction.RECORD, api.MOD_CONTROL, 0x58, "Ctrl+X"),
     Hotkey(HotkeyAction.PLAY, api.MOD_CONTROL, 0x42, "Ctrl+B"),
@@ -44,5 +51,3 @@ DEFAULT_HOTKEYS = (
     Hotkey(HotkeyAction.EMERGENCY_STOP, 0, 0x7B, "F12"),
     Hotkey(HotkeyAction.EMERGENCY_STOP, api.MOD_CONTROL | api.MOD_ALT, 0x1B, "Ctrl+Alt+Esc"),
 )
-
-

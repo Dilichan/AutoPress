@@ -31,6 +31,13 @@ class MacroPlayer:
         with self._state_lock:
             return self._lock.locked()
 
+    def reset_progress(self) -> None:
+        with self._state_lock:
+            if self._lock.locked():
+                raise RuntimeError("Playback is already running")
+
+            self._progress = PlaybackProgress()
+
     def stop(self) -> None:
         with self._state_lock:
             self._stop.set()

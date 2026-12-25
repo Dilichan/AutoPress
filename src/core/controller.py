@@ -9,6 +9,7 @@ from src.core.event_filter import (
     remove_trailing_modifiers,
     remove_unmatched_releases,
 )
+from src.core.events import Macro
 from src.core.player import MacroPlayer
 from src.core.recorder import MacroRecorder
 from src.core.state import AppState, StateMachine
@@ -25,6 +26,7 @@ class ApplicationController:
 
         self.selected_macro: Path | None = None
         self.last_error: Exception | None = None
+        self.playback_macro: Macro | None = None
 
         self._worker: Thread | None = None
         self._cancel = Event()
@@ -81,6 +83,14 @@ class ApplicationController:
         self.storage.load(path)
         self.selected_macro = path
 
+    def load_selected_macro(self) -> Macro:
+        if self.selected_macro is None:
+            raise RuntimeError("No macro selected")
+
+        return remove_unmatched_releases(
+            remove_service_hotkeys(self.storage.load(self.selected_macro))
+        )
+
     def start_playback(self, repeat: bool = True) -> None:
         if self.selected_macro is None:
             raise RuntimeError("No macro selected")
@@ -88,15 +98,15 @@ class ApplicationController:
         if self.state != AppState.IDLE:
             raise RuntimeError("Application is busy")
 
-        macro = remove_unmatched_releases(
-            remove_service_hotkeys(self.storage.load(self.selected_macro))
-        )
+        macro = self.load_selected_macro()
 
         if not macro.events:
             raise RuntimeError("Macro is empty")
 
         self.last_error = None
         self._cancel = Event()
+        self.player.reset_progress()
+        self.playback_macro = macro
         self.machine.transition(AppState.PLAYING)
 
         def run() -> None:

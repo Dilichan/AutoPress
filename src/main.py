@@ -17,11 +17,13 @@ from src.core.runtime import (
     install_exception_handlers,
     install_native_diagnostics,
 )
+from src.core.scenario import build_scenario
 from src.core.state import AppState
 from src.storage.settings import AppSettings, SettingsStorage
 from src.ui.macro_library import MacroLibrary
 from src.ui.overlay import Overlay
 from src.ui.overlay_configurator import OverlayConfigurator
+from src.ui.scenario_overlay import ScenarioOverlay
 from src.ui.tray import ApplicationTray
 from src.version import APP_NAME, APP_VERSION
 
@@ -65,6 +67,7 @@ def main() -> int:
         settings = AppSettings()
 
     overlay = Overlay(settings.overlay)
+    scenario_overlay = ScenarioOverlay()
 
     library: MacroLibrary | None = None
 
@@ -76,6 +79,47 @@ def main() -> int:
         )
 
     restore_selection()
+
+    def refresh_scenario() -> None:
+        if not settings.scenario_visible:
+            scenario_overlay.hide()
+            return
+
+        if controller.selected_macro is None:
+            scenario_overlay.hide()
+            return
+
+        if controller.state == AppState.RECORDING:
+            scenario_overlay.hide()
+            return
+
+        try:
+            if (
+                controller.state in (AppState.PLAYING, AppState.STOPPING)
+                and controller.playback_macro is not None
+            ):
+                macro = controller.playback_macro
+                progress = controller.player.progress.event_index
+            else:
+                macro = controller.load_selected_macro()
+                progress = -1
+
+            screen = app.primaryScreen()
+
+            if screen is None:
+                scenario_overlay.hide()
+                return
+
+            scenario_overlay.setGeometry(screen.geometry())
+            scenario_overlay.set_scenario(build_scenario(macro))
+            scenario_overlay.set_progress(progress)
+            scenario_overlay.show()
+
+        except Exception:
+            scenario_overlay.hide()
+            logger.exception("Scenario visualization error")
+
+    refresh_scenario()
 
     def finish_library(result: int) -> None:
         nonlocal library
@@ -93,6 +137,8 @@ def main() -> int:
 
         controller.machine.transition(AppState.IDLE)
         overlay.set_state(AppState.IDLE)
+
+        refresh_scenario()
 
         library.deleteLater()
         library = None
@@ -172,6 +218,12 @@ def main() -> int:
                 open_library()
                 return
 
+            if action == HotkeyAction.SCENARIO_VISIBILITY:
+                settings.scenario_visible = not settings.scenario_visible
+                refresh_scenario()
+                settings_storage.save(settings)
+                return
+
             if action == HotkeyAction.OVERLAY_SETTINGS:
                 if controller.state == AppState.IDLE:
                     controller.machine.transition(AppState.CONFIGURING)
@@ -189,6 +241,7 @@ def main() -> int:
 
             if action == HotkeyAction.RECORD:
                 if controller.state == AppState.IDLE:
+                    scenario_overlay.hide()
                     controller.start_recording()
                     emergency.start()
                 elif controller.state == AppState.RECORDING:
@@ -198,12 +251,14 @@ def main() -> int:
                         settings.selected_macro = controller.storage.load(path).id
                         settings_storage.save(settings)
 
+                    refresh_scenario()
                     logger.info("Saved: %s", path)
 
             elif action == HotkeyAction.PLAY:
                 if controller.state == AppState.IDLE:
                     restore_selection()
                     controller.start_playback(repeat=settings.repeat_playback)
+                    refresh_scenario()
                     emergency.start()
                 elif controller.state == AppState.PLAYING:
                     controller.stop_playback()
@@ -230,6 +285,19 @@ def main() -> int:
 
         controller.poll()
         current = controller.state
+
+        if (
+            scenario_overlay.isVisible()
+            and controller.playback_macro is not None
+            and (
+                current in (AppState.PLAYING, AppState.STOPPING)
+                or previous_state in (AppState.PLAYING, AppState.STOPPING)
+            )
+        ):
+            scenario_overlay.set_progress(controller.player.progress.event_index)
+
+        if previous_state == AppState.RECORDING and current != AppState.RECORDING:
+            refresh_scenario()
         selected = controller.selected_macro
         overlay.set_selected_macro(
             selected.stem if selected is not None and selected.is_file() else None
@@ -292,6 +360,7 @@ def main() -> int:
             library.reject()
         if configurator.active:
             configurator.finish(False)
+        scenario_overlay.close()
         overlay.close()
         emergency.stop()
         manager.unregister()
@@ -315,7 +384,7 @@ def main() -> int:
     logger.info("Python: %s", platform.python_version())
     logger.info("Architecture: %s", platform.machine())
     logger.info("Packaged: %s", getattr(sys, "frozen", False))
-    logger.info("Ctrl+H: Show help")
+    logger.info("Ctrl+H: Show help | Ctrl+Alt+V: Scenario visualization")
 
     try:
         return app.exec()
