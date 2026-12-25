@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from dataclasses import dataclass
 
 from src.core.scenario import Point
@@ -18,7 +20,7 @@ class Rect:
     def bottom(self) -> int:
         return self.y + self.height
 
-    def intersects(self, other: "Rect", gap: int = 0) -> bool:
+    def intersects(self, other: Rect, gap: int = 0) -> bool:
         return (
             self.x < other.right + gap
             and self.right + gap > other.x
@@ -26,7 +28,7 @@ class Rect:
             and self.bottom + gap > other.y
         )
 
-    def contains(self, other: "Rect") -> bool:
+    def contains(self, other: Rect) -> bool:
         return (
             other.x >= self.x
             and other.y >= self.y
@@ -140,9 +142,12 @@ def segment_intersects_rect(
 
 def intersects_trajectory(
     rect: Rect,
-    trajectory: list[Point],
+    trajectory: list[Point] | TrajectoryIndex,
     padding: int = 6,
 ) -> bool:
+    if isinstance(trajectory, TrajectoryIndex):
+        return trajectory.intersects(rect, padding)
+
     if len(trajectory) == 1:
         return segment_intersects_rect(trajectory[0], trajectory[0], rect, padding)
 
@@ -158,7 +163,7 @@ def place_label_avoiding_trajectory(
     height: int,
     bounds: Rect,
     occupied: list[Rect],
-    trajectory: list[Point],
+    trajectory: list[Point] | TrajectoryIndex,
     gap: int = 12,
 ) -> Rect | None:
     fallback = place_label(anchor, width, height, bounds, occupied, gap)
@@ -223,3 +228,89 @@ def place_label_avoiding_trajectory(
         key=lambda rect: (rect.x + width / 2 - ax) ** 2 + (rect.y + height / 2 - ay) ** 2,
         default=fallback,
     )
+
+
+class TrajectoryIndex:
+    def __init__(
+        self,
+        trajectory: list[Point],
+        cell_size: int = 64,
+    ) -> None:
+        if cell_size <= 0:
+            raise ValueError("Invalid cell size")
+
+        self.cell_size = cell_size
+        self._cells: dict[tuple[int, int], list[int]] = {}
+        self._segments: list[tuple[Point, Point]] = []
+        self._large_segments: list[int] = []
+
+        if len(trajectory) == 1:
+            self._add_segment(trajectory[0], trajectory[0])
+        else:
+            for first, second in zip(trajectory, trajectory[1:], strict=False):
+                self._add_segment(first, second)
+
+    def _add_segment(
+        self,
+        first: Point,
+        second: Point,
+    ) -> None:
+        index = len(self._segments)
+        self._segments.append((first, second))
+
+        size = self.cell_size
+
+        left = min(first[0], second[0]) // size
+        right = max(first[0], second[0]) // size
+        top = min(first[1], second[1]) // size
+        bottom = max(first[1], second[1]) // size
+
+        cell_count = (right - left + 1) * (bottom - top + 1)
+
+        if cell_count > 256:
+            self._large_segments.append(index)
+            return
+
+        for y in range(top, bottom + 1):
+            for x in range(left, right + 1):
+                self._cells.setdefault((x, y), []).append(index)
+
+    def intersects(
+        self,
+        rect: Rect,
+        padding: int = 6,
+    ) -> bool:
+        size = self.cell_size
+
+        left = (rect.x - padding) // size
+        right = (rect.right + padding) // size
+        top = (rect.y - padding) // size
+        bottom = (rect.bottom + padding) // size
+
+        if padding < 0 or ((right - left + 1) * (bottom - top + 1) > len(self._cells) * 4 + 256):
+            return any(
+                segment_intersects_rect(first, second, rect, padding)
+                for first, second in self._segments
+            )
+
+        checked: set[int] = set()
+
+        for index in self._large_segments:
+            first, second = self._segments[index]
+
+            if segment_intersects_rect(first, second, rect, padding):
+                return True
+
+        for y in range(top, bottom + 1):
+            for x in range(left, right + 1):
+                for index in self._cells.get((x, y), []):
+                    if index in checked:
+                        continue
+
+                    checked.add(index)
+                    first, second = self._segments[index]
+
+                    if segment_intersects_rect(first, second, rect, padding):
+                        return True
+
+        return False

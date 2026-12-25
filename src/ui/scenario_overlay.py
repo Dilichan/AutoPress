@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QWidget
 
 from src.core.monitor_geometry import MonitorGeometry
 from src.core.scenario import Scenario, ScenarioAction
-from src.core.scenario_geometry import Rect, place_label_avoiding_trajectory
+from src.core.scenario_geometry import Rect, TrajectoryIndex, place_label_avoiding_trajectory
 from src.core.scenario_layout import ActionGroup, group_actions
 from src.core.scenario_runs import ActionRun, compress_actions
 
@@ -228,6 +228,8 @@ class ScenarioOverlay(QWidget):
             else []
         )
 
+        trajectory_index = TrajectoryIndex(trajectory)
+
         metrics = painter.fontMetrics()
         hidden = 0
 
@@ -263,7 +265,7 @@ class ScenarioOverlay(QWidget):
             height = 34 + len(runs) * 24
 
             rect = place_label_avoiding_trajectory(
-                anchor, width, height, bounds, occupied, trajectory
+                anchor, width, height, bounds, occupied, trajectory_index
             )
 
             if rect is None:
