@@ -1,10 +1,14 @@
+import logging
 from dataclasses import dataclass
 from threading import Event, Lock
 from time import perf_counter, sleep
 
 from src.backends.base import InputBackend
 from src.core.events import Macro
+from src.core.playback_diagnostics import compare_macros
 from src.core.playback_mode import PlaybackMode
+
+logger = logging.getLogger("autopress.playback")
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,6 +96,21 @@ class MacroPlayer:
                 with self._state_lock:
                     self._cycle_macro = macro
                     self._progress = PlaybackProgress(cycle, -1, total)
+
+                diagnostics = compare_macros(macro, macro)
+
+                logger.info(
+                    "Playback cycle=%d mode=%s changed=%d/%d "
+                    "position_delta=%dpx time_delta=%.6fms "
+                    "duration_delta=%+.6fms",
+                    cycle,
+                    mode.value,
+                    diagnostics.changed_events,
+                    diagnostics.total_events,
+                    diagnostics.max_position_delta_px,
+                    diagnostics.max_time_delta_ms,
+                    diagnostics.duration_delta_ms,
+                )
 
                 started = perf_counter()
 
