@@ -9,8 +9,10 @@ from scripts.benchmark_overlay import MeasuredScenarioOverlay
 from scripts.benchmark_rendering import MeasuredRenderManager
 from src.core.monitor_geometry import MonitorGeometry
 from src.core.scenario import Scenario, ScenarioAction
+from src.rendering.client import GpuClient
 from src.rendering.manager import RenderMode
 from src.rendering.multi_dispatcher import MultiRenderDispatcher
+from src.rendering.protocol import RenderRequest, RenderResponse
 
 
 def test_region_area() -> None:
@@ -103,6 +105,52 @@ def test_production_overlay_measurements(qtbot: QtBot) -> None:
         assert overlay._background is background
         assert len(manager.samples()) == 1
 
+    finally:
+        overlay.detach_dispatcher()
+        overlay.close()
+        assert dispatcher.close(10), dispatcher.shutdown_error
+
+
+def test_display_rebuild_after_gpu_failure_preserves_progress(qtbot: QtBot) -> None:
+    class FailingGpu(GpuClient):
+        attempts = 0
+
+        def render(self, request: RenderRequest) -> RenderResponse:
+            self.attempts += 1
+            raise RuntimeError("Test renderer failure")
+
+    gpu = FailingGpu()
+    manager = MeasuredRenderManager(mode=RenderMode.AUTO, gpu=gpu)
+    dispatcher = MultiRenderDispatcher(manager)
+    overlay = MeasuredScenarioOverlay()
+    qtbot.addWidget(overlay)
+
+    try:
+        overlay.resize(800, 600)
+        overlay.set_monitor(MonitorGeometry("Left", -800, -100, 800, 600))
+        overlay.attach_dispatcher(dispatcher)
+        overlay.set_scenario(Scenario(
+            duration=1,
+            trajectory=[(-700 + i // 3, -10) for i in range(1200)],
+            actions=[ScenarioAction(1, 10, 0.1, "A", (-600, 120))],
+        ))
+        overlay.show()
+        qtbot.waitUntil(overlay.has_current_frame, timeout=10000)
+        overlay.set_progress(10)
+        qtbot.waitUntil(overlay.has_current_frame, timeout=10000)
+        assert overlay._row_states == [1]
+
+        first = overlay._trajectory_background
+        overlay.resize(640, 480)
+        overlay.set_monitor(MonitorGeometry("Left", -800, -100, 800, 600, 1.25))
+        qtbot.waitUntil(overlay.has_current_frame, timeout=10000)
+
+        assert overlay._trajectory_background is not first
+        assert overlay._completed_index == 10
+        assert overlay._row_states == [1]
+        assert gpu.attempts == 1
+        assert len(manager.samples()) == 2
+        assert all(s.backend == "cpu" and s.fallback_reason for s in manager.samples())
     finally:
         overlay.detach_dispatcher()
         overlay.close()
