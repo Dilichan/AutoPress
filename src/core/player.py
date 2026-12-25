@@ -21,6 +21,16 @@ class MacroPlayer:
         self._lock = Lock()
         self._state_lock = Lock()
         self._progress = PlaybackProgress()
+        self._cycle_macro: Macro | None = None
+
+    @property
+    def cycle_macro(self) -> Macro | None:
+        with self._state_lock:
+            return self._cycle_macro
+
+    def cycle_snapshot(self) -> tuple[Macro | None, PlaybackProgress]:
+        with self._state_lock:
+            return self._cycle_macro, self._progress
 
     @property
     def progress(self) -> PlaybackProgress:
@@ -37,6 +47,7 @@ class MacroPlayer:
             if self._lock.locked():
                 raise RuntimeError("Playback is already running")
 
+            self._cycle_macro = None
             self._progress = PlaybackProgress()
 
     def stop(self) -> None:
@@ -67,6 +78,7 @@ class MacroPlayer:
                 raise RuntimeError("Playback is already running")
 
             self._stop = cancel if cancel is not None else Event()
+            self._cycle_macro = None
             self._progress = PlaybackProgress(total_events=total)
 
         try:
@@ -77,8 +89,8 @@ class MacroPlayer:
 
             while not self._stop.is_set():
                 cycle += 1
-
                 with self._state_lock:
+                    self._cycle_macro = macro
                     self._progress = PlaybackProgress(cycle, -1, total)
 
                 started = perf_counter()

@@ -128,7 +128,10 @@ def main() -> int:
 
     restore_selection()
 
+    rendered_macro = None
+
     def refresh_scenario() -> None:
+        nonlocal rendered_macro
         if not settings.scenario_visible:
             scenario_overlay.hide()
             return
@@ -146,13 +149,15 @@ def main() -> int:
                 controller.state in (AppState.PLAYING, AppState.STOPPING)
                 and controller.playback_macro is not None
             ):
-                macro = controller.playback_macro
-                progress = controller.player.progress.event_index
+                cycle_macro, snapshot = controller.player.cycle_snapshot()
+                macro = cycle_macro or controller.playback_macro
+                progress = snapshot.event_index
             else:
                 macro = controller.load_selected_macro()
                 progress = -1
 
             scenario_overlay.set_scenario(build_scenario(macro))
+            rendered_macro = macro
             scenario_overlay.set_progress(progress)
             scenario_overlay.show()
 
@@ -370,20 +375,29 @@ def main() -> int:
     )
 
     def poll() -> None:
-        nonlocal previous_state
+        nonlocal previous_state, rendered_macro
 
         controller.poll()
         current = controller.state
 
+        cycle_macro, snapshot = controller.player.cycle_snapshot()
+        playback_states = (AppState.PLAYING, AppState.STOPPING)
+
         if (
             scenario_overlay.isVisible()
+            and current in playback_states
             and controller.playback_macro is not None
-            and (
-                current in (AppState.PLAYING, AppState.STOPPING)
-                or previous_state in (AppState.PLAYING, AppState.STOPPING)
-            )
         ):
-            scenario_overlay.set_progress(controller.player.progress.event_index)
+            macro = cycle_macro or controller.playback_macro
+
+            if rendered_macro is not macro:
+                scenario_overlay.set_scenario(build_scenario(macro))
+                rendered_macro = macro
+
+            scenario_overlay.set_progress(snapshot.event_index)
+
+        elif previous_state in playback_states and current not in playback_states:
+            refresh_scenario()
 
         if previous_state == AppState.RECORDING and current != AppState.RECORDING:
             refresh_scenario()
@@ -392,6 +406,7 @@ def main() -> int:
             selected.stem if selected is not None and selected.is_file() else None
         )
         overlay.playback_mode = controller.playback_mode
+        overlay.playback_cycle = snapshot.cycle
         overlay.set_state(current)
 
         if current != previous_state:

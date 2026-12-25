@@ -103,3 +103,30 @@ def test_empty_macro_progress() -> None:
     player.play(Macro(duration=0))
 
     assert player.progress == PlaybackProgress()
+
+
+def test_cycle_snapshot_initial() -> None:
+    player = MacroPlayer(MockBackend())
+
+    assert player.cycle_snapshot() == (None, PlaybackProgress())
+
+
+def test_cycle_snapshot_completed() -> None:
+    player = MacroPlayer(MockBackend())
+    macro = create_macro()
+
+    player.play(macro)
+
+    current_macro, progress = player.cycle_snapshot()
+
+    assert current_macro is macro
+    assert progress == PlaybackProgress(1, 2, 3)
+
+
+def test_cycle_snapshot_reset() -> None:
+    player = MacroPlayer(MockBackend())
+    player.play(create_macro())
+
+    player.reset_progress()
+
+    assert player.cycle_snapshot() == (None, PlaybackProgress())

@@ -24,6 +24,7 @@ class Overlay(QWidget):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._state = AppState.IDLE
         self.playback_mode = PlaybackMode.EXACT
+        self.playback_cycle = 0
         self._started = monotonic()
 
         self.setWindowFlags(
@@ -165,6 +166,8 @@ class Overlay(QWidget):
 
         elif self._state == AppState.PLAYING:
             title = f"PLAY   {self.playback_mode.label}   {timestamp}"
+            if self.playback_cycle > 0:
+                title += f"\nЦикл: {self.playback_cycle}"
             details = (
                 "Ctrl+B / Ctrl+N  Остановить\n"
                 "F12  Аварийная остановка\n"
