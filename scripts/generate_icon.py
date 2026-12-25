@@ -1,4 +1,4 @@
-﻿from io import BytesIO
+from io import BytesIO
 from pathlib import Path
 
 from PIL import Image
@@ -17,7 +17,7 @@ def main() -> None:
     buffer.open(QIODevice.OpenModeFlag.WriteOnly)
     pixmap.save(buffer, "PNG")
 
-    image = Image.open(BytesIO(bytes(buffer.data()))).convert("RGBA")
+    image = Image.open(BytesIO(buffer.data().data())).convert("RGBA")
     image = image.resize((256, 256), Image.Resampling.LANCZOS)
 
     target = Path("assets/autopress.ico")
