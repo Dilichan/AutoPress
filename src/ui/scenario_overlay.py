@@ -1,10 +1,19 @@
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QPainter, QPaintEvent, QPen
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QPainter,
+    QPainterPath,
+    QPaintEvent,
+    QPen,
+    QPixmap,
+)
 from PySide6.QtWidgets import QWidget
 
 from src.core.scenario import Scenario
 from src.core.scenario_geometry import Rect, place_label_avoiding_trajectory
 from src.core.scenario_layout import ActionGroup, group_actions
+from src.core.scenario_runs import ActionRun, compress_actions
 
 
 class ScenarioOverlay(QWidget):
@@ -14,6 +23,10 @@ class ScenarioOverlay(QWidget):
         self._scenario: Scenario | None = None
         self._groups: list[ActionGroup] = []
         self._completed_index = -1
+        self._background: QPixmap | None = None
+        self._cache_key: tuple[int, int, int, int, float, float] | None = None
+        self._rows: list[tuple[ActionRun, int, int]] = []
+        self._font = QFont("Segoe UI", 10)
 
         self.setWindowFlags(
             Qt.WindowType.Tool
@@ -34,6 +47,12 @@ class ScenarioOverlay(QWidget):
         self._scenario = scenario
         self._groups = group_actions(scenario)
         self._completed_index = -1
+        self.invalidate_cache()
+
+    def invalidate_cache(self) -> None:
+        self._background = None
+        self._cache_key = None
+        self._rows.clear()
         self.update()
 
     def set_progress(self, event_index: int) -> None:
@@ -50,18 +69,60 @@ class ScenarioOverlay(QWidget):
             point[1] - self.y(),
         )
 
+    def _ensure_cache(self) -> None:
+        ratio = self.devicePixelRatioF()
+
+        key = (
+            self.x(),
+            self.y(),
+            self.width(),
+            self.height(),
+            ratio,
+            float(self.logicalDpiY()),
+        )
+
+        if self._background is not None and self._cache_key == key:
+            return
+
+        self._rows.clear()
+
+        background = QPixmap(
+            max(1, round(self.width() * ratio)),
+            max(1, round(self.height() * ratio)),
+        )
+        background.setDevicePixelRatio(ratio)
+        background.fill(Qt.GlobalColor.transparent)
+
+        painter = QPainter(background)
+
+        try:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setFont(self._font)
+
+            self._draw_trajectory(painter)
+            self._draw_groups(painter)
+        finally:
+            painter.end()
+
+        self._background = background
+        self._cache_key = key
+
     def paintEvent(self, event: QPaintEvent) -> None:
         if self._scenario is None:
             return
+
+        self._ensure_cache()
 
         painter = QPainter(self)
 
         try:
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-            painter.setFont(QFont("Segoe UI", 10))
+            painter.setFont(self._font)
 
-            self._draw_trajectory(painter)
-            self._draw_groups(painter)
+            if self._background is not None:
+                painter.drawPixmap(0, 0, self._background)
+
+            self._draw_progress(painter)
         finally:
             painter.end()
 
@@ -71,19 +132,20 @@ class ScenarioOverlay(QWidget):
         if scenario is None:
             return
 
+        path = QPainterPath()
+
+        if scenario.trajectory:
+            path.moveTo(self.local_point(scenario.trajectory[0]))
+
+            for path_point in scenario.trajectory[1:]:
+                path.lineTo(self.local_point(path_point))
+
         pen = QPen(QColor("#60a5fa"), 2)
         pen.setStyle(Qt.PenStyle.DashLine)
-        painter.setPen(pen)
 
-        for first, second in zip(
-            scenario.trajectory,
-            scenario.trajectory[1:],
-            strict=False,
-        ):
-            painter.drawLine(
-                self.local_point(first),
-                self.local_point(second),
-            )
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawPath(path)
 
         for point, color, label in (
             (scenario.start, "#22c55e", "Старт"),
@@ -107,11 +169,13 @@ class ScenarioOverlay(QWidget):
     def _draw_groups(self, painter: QPainter) -> None:
         bounds = Rect(0, 0, self.width(), self.height())
         occupied: list[Rect] = []
+
         trajectory = (
             [(x - self.x(), y - self.y()) for x, y in self._scenario.trajectory]
             if self._scenario is not None
             else []
         )
+
         metrics = painter.fontMetrics()
         hidden = 0
 
@@ -125,13 +189,19 @@ class ScenarioOverlay(QWidget):
                 if not (0 <= anchor[0] < self.width() and 0 <= anchor[1] < self.height()):
                     continue
 
-            labels = [f"{action.number:02d}  {action.label}" for action in group.actions]
+            runs = compress_actions(group.actions)
+            labels = [
+                run.display_label()
+                if run.count == 1
+                else f"{run.number:02d}  {run.label} ×{run.count}/{run.count}"
+                for run in runs
+            ]
 
             width = max(
                 160,
                 max(metrics.horizontalAdvance(text) for text in labels) + 48,
             )
-            height = 34 + len(labels) * 24
+            height = 34 + len(runs) * 24
 
             rect = place_label_avoiding_trajectory(
                 anchor, width, height, bounds, occupied, trajectory
@@ -169,42 +239,46 @@ class ScenarioOverlay(QWidget):
                 f"Группа {group.number:02d}",
             )
 
-            for index, action in enumerate(group.actions):
+            for index, action in enumerate(runs):
                 y = rect.y + 30 + index * 24
-                completed = action.event_index <= self._completed_index
-
-                color = "#22c55e" if completed else "#94a3b8"
-
-                painter.setPen(QPen(QColor(color), 1))
-                painter.setBrush(QColor(color) if completed else QColor(0, 0, 0, 0))
-
-                painter.drawRoundedRect(
-                    QRectF(rect.x + 12, y, 14, 14),
-                    3,
-                    3,
-                )
-
-                if completed:
-                    painter.setPen(QPen(QColor("#ffffff"), 2))
-                    painter.drawLine(
-                        QPointF(rect.x + 15, y + 7),
-                        QPointF(rect.x + 18, y + 10),
-                    )
-                    painter.drawLine(
-                        QPointF(rect.x + 18, y + 10),
-                        QPointF(rect.x + 23, y + 4),
-                    )
-
-                painter.setPen(QColor("#86efac" if completed else "#e2e8f0"))
-
-                painter.drawText(
-                    QPointF(rect.x + 36, y + 12),
-                    labels[index],
-                )
+                self._rows.append((action, rect.x, y))
 
         if hidden:
             painter.setPen(QColor("#fbbf24"))
             painter.drawText(
                 QPointF(16, self.height() - 16),
                 f"Не поместилось действий: {hidden}",
+            )
+
+    def _draw_progress(self, painter: QPainter) -> None:
+        for action, x, y in self._rows:
+            completed = action.is_completed(self._completed_index)
+            color = "#22c55e" if completed else "#94a3b8"
+
+            painter.setPen(QPen(QColor(color), 1))
+            painter.setBrush(QColor(color) if completed else QColor(0, 0, 0, 0))
+
+            painter.drawRoundedRect(
+                QRectF(x + 12, y, 14, 14),
+                3,
+                3,
+            )
+
+            if completed:
+                painter.setPen(QPen(QColor("#ffffff"), 2))
+
+                painter.drawLine(
+                    QPointF(x + 15, y + 7),
+                    QPointF(x + 18, y + 10),
+                )
+                painter.drawLine(
+                    QPointF(x + 18, y + 10),
+                    QPointF(x + 23, y + 4),
+                )
+
+            painter.setPen(QColor("#86efac" if completed else "#e2e8f0"))
+
+            painter.drawText(
+                QPointF(x + 36, y + 12),
+                action.display_label(self._completed_index),
             )
