@@ -96,6 +96,15 @@ class ApplicationTray(QObject):
 
         self.menu.addSeparator()
 
+        self.menu.addSeparator()
+
+        self.check_updates = self.menu.addAction("Проверить обновления")
+        self.check_updates.triggered.connect(lambda: callback(HotkeyAction.CHECK_UPDATES))
+
+        self.auto_update = self.menu.addAction("Автоматически проверять обновления")
+        self.auto_update.setCheckable(True)
+        self.auto_update.triggered.connect(lambda: callback(HotkeyAction.TOGGLE_AUTO_UPDATE))
+
         self.stop = self.menu.addAction("Аварийная остановка")
         self.stop.triggered.connect(lambda: callback(HotkeyAction.EMERGENCY_STOP))
 
@@ -106,6 +115,20 @@ class ApplicationTray(QObject):
         self.tray.activated.connect(self.on_activated)
 
         self.set_state(AppState.IDLE)
+
+    def set_auto_update(self, enabled: bool) -> None:
+        self.auto_update.setChecked(enabled)
+
+    def set_update_busy(self, busy: bool) -> None:
+        self.check_updates.setText("Проверка обновлений..." if busy else "Проверить обновления")
+
+    def notify(self, title: str, message: str) -> None:
+        self.tray.showMessage(
+            title,
+            message,
+            QSystemTrayIcon.MessageIcon.Information,
+            10000,
+        )
 
     def set_scenario_visible(self, visible: bool) -> None:
         self.scenario.setChecked(visible)
@@ -138,6 +161,8 @@ class ApplicationTray(QObject):
 
         idle = state == AppState.IDLE
 
+        self.check_updates.setEnabled(idle)
+        self.auto_update.setEnabled(idle)
         self.library.setEnabled(idle)
         self.configuration.setEnabled(idle)
         self.visibility.setEnabled(idle)

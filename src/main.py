@@ -26,6 +26,7 @@ from src.ui.overlay import Overlay
 from src.ui.overlay_configurator import OverlayConfigurator
 from src.ui.scenario_overlay_manager import ScenarioOverlayManager
 from src.ui.tray import ApplicationTray
+from src.updates.manager import UpdateManager
 from src.version import APP_NAME, APP_VERSION
 
 
@@ -66,6 +67,15 @@ def main() -> int:
     except Exception as error:
         logger.exception("Settings error: %s", error)
         settings = AppSettings()
+
+    packaged = bool(getattr(sys, "frozen", False))
+
+    update_manager = UpdateManager(
+        current_version=APP_VERSION,
+        enabled=settings.auto_check_updates and packaged,
+    )
+
+    notified_version: str | None = None
 
     overlay = Overlay(settings.overlay)
     scenario_overlay = ScenarioOverlayManager()
@@ -194,6 +204,25 @@ def main() -> int:
         try:
             if action == HotkeyAction.EXIT:
                 app.quit()
+                return
+
+            if action == HotkeyAction.CHECK_UPDATES:
+                if controller.state == AppState.IDLE:
+                    if update_manager.request_check(idle=True, manual=True):
+                        tray.set_update_busy(True)
+                        logger.info("Manual update check requested")
+                return
+
+            if action == HotkeyAction.TOGGLE_AUTO_UPDATE:
+                if controller.state == AppState.IDLE:
+                    settings.auto_check_updates = not settings.auto_check_updates
+                    update_manager.set_enabled(settings.auto_check_updates and packaged)
+                    tray.set_auto_update(settings.auto_check_updates)
+                    settings_storage.save(settings)
+                    logger.info(
+                        "Automatic update checks: %s",
+                        settings.auto_check_updates,
+                    )
                 return
 
             if controller.state == AppState.ERROR:
@@ -328,6 +357,44 @@ def main() -> int:
         if current not in (AppState.RECORDING, AppState.PLAYING):
             emergency.stop()
 
+    def poll_updates() -> None:
+        nonlocal notified_version
+
+        idle = controller.state == AppState.IDLE
+
+        result = update_manager.poll(idle=idle)
+        tray.set_update_busy(update_manager.busy)
+
+        if result is not None:
+            if result.error is not None:
+                if result.manual:
+                    tray.notify(
+                        "AutoPress",
+                        "Не удалось проверить обновления. Подробности в журнале.",
+                    )
+            elif result.release is not None:
+                version = result.release.version
+
+                if result.manual or notified_version != version:
+                    notified_version = version
+                    tray.notify(
+                        "Доступно обновление AutoPress",
+                        f"Новая версия: {version}. Текущая версия: {APP_VERSION}.",
+                    )
+                    logger.info("Update available: %s", version)
+            else:
+                logger.info("Update check completed: no updates available")
+
+                if result.manual:
+                    tray.notify(
+                        "AutoPress",
+                        "Доступных обновлений не найдено.",
+                    )
+
+        if update_manager.request_check(idle=idle):
+            tray.set_update_busy(True)
+            logger.info("Automatic update check started")
+
     manager = HotkeyManager(handle_hotkey)
     app.installNativeEventFilter(manager)
 
@@ -340,12 +407,18 @@ def main() -> int:
         return 1
 
     tray.set_scenario_visible(settings.scenario_visible)
+    tray.set_auto_update(settings.auto_check_updates)
     tray.show()
 
     timer = QTimer()
     timer.setInterval(30)
     timer.timeout.connect(poll)
     timer.start()
+
+    update_timer = QTimer()
+    update_timer.setInterval(1000)
+    update_timer.timeout.connect(poll_updates)
+    update_timer.start()
 
     shutting_down = False
 
@@ -358,6 +431,8 @@ def main() -> int:
         shutting_down = True
         logger.info("Application shutdown")
         timer.stop()
+        update_timer.stop()
+        update_manager.close()
         tray.close()
         if library is not None:
             library.reject()

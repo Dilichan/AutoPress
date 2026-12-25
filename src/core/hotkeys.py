@@ -13,6 +13,8 @@ class HotkeyAction(StrEnum):
     OVERLAY_SETTINGS = "overlay_settings"
     OVERLAY_VISIBILITY = "overlay_visibility"
     EMERGENCY_STOP = "emergency_stop"
+    CHECK_UPDATES = "check_updates"
+    TOGGLE_AUTO_UPDATE = "toggle_auto_update"
     EXIT = "exit"
 
 
