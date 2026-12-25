@@ -11,7 +11,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QWidget
 
 from src.core.monitor_geometry import MonitorGeometry
-from src.core.scenario import Scenario
+from src.core.scenario import Scenario, ScenarioAction
 from src.core.scenario_geometry import Rect, place_label_avoiding_trajectory
 from src.core.scenario_layout import ActionGroup, group_actions
 from src.core.scenario_runs import ActionRun, compress_actions
@@ -47,13 +47,50 @@ class ScenarioOverlay(QWidget):
 
     def set_monitor(self, monitor: MonitorGeometry) -> None:
         self._monitor = monitor
+        self._rebuild_groups()
         self.invalidate_cache()
 
     def set_scenario(self, scenario: Scenario) -> None:
         self._scenario = scenario
-        self._groups = group_actions(scenario)
+        self._rebuild_groups()
         self._completed_index = -1
         self.invalidate_cache()
+
+    def _rebuild_groups(self) -> None:
+        self._groups = []
+
+        if self._scenario is None:
+            return
+
+        if self._monitor is None:
+            self._groups = group_actions(self._scenario)
+            return
+
+        monitor = self._monitor
+        batch: list[ScenarioAction] = []
+
+        for action in self._scenario.actions:
+            belongs = (
+                monitor.primary if action.position is None else monitor.contains(action.position)
+            )
+
+            if belongs:
+                batch.append(action)
+                continue
+
+            if batch:
+                self._append_groups(batch)
+                batch = []
+
+        if batch:
+            self._append_groups(batch)
+
+    def _append_groups(self, actions: list[ScenarioAction]) -> None:
+        groups = group_actions(Scenario(duration=0, actions=actions))
+
+        for group in groups:
+            group.number = len(self._groups) + 1
+            self._groups.append(group)
 
     def invalidate_cache(self) -> None:
         self._background = None
