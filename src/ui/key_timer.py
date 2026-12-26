@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 from src.backends.desktop_context import DesktopContext
 from src.backends.keyboard_state import modifiers_pressed
 from src.backends.sendinput import SendInputBackend
+from src.backends.winapi import user32
 from src.core.events import KeyboardEvent
 from src.core.key_timer import KEYS, KeyTimer, format_countdown
 from src.storage.settings import KeyTimerSettings
@@ -152,6 +153,7 @@ class KeyTimerController(QObject):
 
     def tick(self) -> None:
         self.desktop.refresh()
+        target = self.model.target
         remaining, status = self.model.tick(
             monotonic(), self.desktop.current, own_window=self.desktop.own_window,
             safe=self.available() and self.desktop.interactive(),
@@ -161,17 +163,28 @@ class KeyTimerController(QObject):
             return
         self.cancel()
         if status == "ready":
-            if modifiers_pressed():
-                self.notify("Таймер отменён", "Удерживается клавиша-модификатор.")
-                return
             vk = self.model.key
+            if modifiers_pressed() or user32.GetAsyncKeyState(vk) & 0x8000:
+                self.notify("Таймер отменён", "Удерживается выбранная клавиша или модификатор.")
+                return
             key = KeyboardEvent(time=0, vk=vk, scan=0, extended=0x21 <= vk <= 0x2E, pressed=True)
+            self.desktop.refresh()
+            if (self.desktop.current != target or not self.available()
+                    or not self.desktop.interactive()):
+                self.notify("Таймер отменён", "Изменилось окно назначения или состояние Windows.")
+                return
             try:
-                self.backend.send(key)
-                self.backend.release_all()
+                self.backend.tap_key(key)
             except OSError:
                 self.notify("Таймер", "Windows не приняла нажатие клавиши.")
             else:
                 self.notify("Таймер завершён", f"Отправлена клавиша {self.settings.key}.")
         elif status == "cancelled":
             self.notify("Таймер отменён", "Изменилось окно назначения или состояние Windows.")
+
+    def close(self) -> None:
+        self.cancel()
+        try:
+            self.backend.release_all()
+        except ExceptionGroup:
+            self.notify("Таймер", "Не удалось подтвердить отпускание клавиши.")

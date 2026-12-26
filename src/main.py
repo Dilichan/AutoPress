@@ -5,6 +5,7 @@ from pathlib import Path
 from time import monotonic, sleep
 
 from PySide6.QtCore import QTimer
+from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
 from src.backends.autostart import AutostartManager
@@ -551,6 +552,17 @@ def main() -> int:
                 key_timer.open()
                 return
 
+            if action == HotkeyAction.OVERLAY_MENU and controller.state == AppState.IDLE:
+                if tray.menu.isVisible():
+                    tray.menu.hide()
+                else:
+                    position = (
+                        overlay.mapToGlobal(overlay.rect().bottomLeft())
+                        if overlay.isVisible() else QCursor.pos()
+                    )
+                    tray.menu.popup(position)
+                return
+
             if action == HotkeyAction.ACTIVITY_HISTORY and controller.state == AppState.IDLE:
                 open_activity()
                 return
@@ -837,7 +849,7 @@ def main() -> int:
         return_to_settings = False
         logger.info("Application shutdown")
         controller.request_playback_cancel()
-        key_timer.cancel()
+        key_timer.close()
         desktop_timer.stop()
         fps.close()
         if activity_dialog is not None:

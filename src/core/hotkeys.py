@@ -16,6 +16,7 @@ class HotkeyAction(StrEnum):
     ACTIVITY_HISTORY = "activity_history"
     OVERLAY_SETTINGS = "overlay_settings"
     OVERLAY_VISIBILITY = "overlay_visibility"
+    OVERLAY_MENU = "overlay_menu"
     EMERGENCY_STOP = "emergency_stop"
     CHECK_UPDATES = "check_updates"
     TOGGLE_AUTO_UPDATE = "toggle_auto_update"
@@ -47,6 +48,7 @@ DEFAULT_HOTKEYS = (
     Hotkey(HotkeyAction.MACROS, api.MOD_CONTROL, 0x4D, "Ctrl+M"),
     Hotkey(HotkeyAction.KEY_TIMER, api.MOD_CONTROL | api.MOD_ALT, 0x54, "Ctrl+Alt+T"),
     Hotkey(HotkeyAction.ACTIVITY_HISTORY, api.MOD_CONTROL | api.MOD_ALT, 0x41, "Ctrl+Alt+A"),
+    Hotkey(HotkeyAction.OVERLAY_MENU, api.MOD_CONTROL | api.MOD_ALT, 0x20, "Ctrl+Alt+Space"),
     Hotkey(
         HotkeyAction.OVERLAY_SETTINGS,
         api.MOD_CONTROL | api.MOD_ALT,

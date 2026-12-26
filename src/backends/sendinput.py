@@ -1,3 +1,5 @@
+import ctypes
+
 from src.backends import winapi as api
 from src.backends.base import InputBackend
 from src.core.events import (
@@ -35,8 +37,6 @@ def virtual_screen() -> tuple[int, int, int, int]:
 
 
 def send_native(event: api.Input) -> None:
-    import ctypes
-
     ctypes.set_last_error(0)
 
     result = api.user32.SendInput(
@@ -79,7 +79,8 @@ class SendInputBackend(InputBackend):
             normalize_coordinate(y, top, height),
         )
 
-    def _keyboard(self, event: KeyboardEvent) -> None:
+    @staticmethod
+    def _native_key(event: KeyboardEvent) -> api.Input:
         flags = 0
         vk = event.vk
         scan = event.scan
@@ -100,14 +101,30 @@ class SendInputBackend(InputBackend):
         native.type = api.INPUT_KEYBOARD
         native.data.keyboard = api.KeyboardInput(vk, scan, flags, 0, 0)
 
-        send_native(native)
+        return native
 
+    def _keyboard(self, event: KeyboardEvent) -> None:
+        send_native(self._native_key(event))
         key = (event.vk, event.scan, event.extended)
 
         if event.pressed:
             self._keys[key] = event
         else:
             self._keys.pop(key, None)
+
+    def tap_key(self, event: KeyboardEvent) -> None:
+        """Submit down and up together. Recover a partial send without pressing again."""
+        release = event.model_copy(update={"pressed": False})
+        inputs = (api.Input * 2)(self._native_key(event), self._native_key(release))
+        ctypes.set_last_error(0)
+        sent = api.user32.SendInput(2, inputs, ctypes.sizeof(api.Input))
+        if sent == 2:
+            return
+        error = ctypes.get_last_error()
+        if sent == 1:
+            self._keys[(event.vk, event.scan, event.extended)] = event
+            self._keyboard(release)
+        raise OSError(error, "Windows did not complete the key press")
 
     def _button(self, event: MouseButtonEvent) -> None:
         mapping = {

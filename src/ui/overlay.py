@@ -241,6 +241,7 @@ class Overlay(QWidget):
 
             if self.settings.hints_visible:
                 details = (
+                    "Ctrl+Alt+Space  Меню\n"
                     "Ctrl+X  Запись\n"
                     "Ctrl+B  Воспроизведение\n"
                     "Ctrl+N  Точное воспроизведение\n"
