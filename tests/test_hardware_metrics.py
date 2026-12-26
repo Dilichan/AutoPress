@@ -46,6 +46,30 @@ def test_unavailable_readings_and_order_in_header() -> None:
     assert 'color:#9ca3af">—</span>' in header.html
 
 
+def test_load_and_temperature_share_one_label_per_device() -> None:
+    readings = {
+        Metric.CPU_LOAD: (HardwareReading(None, 25),),
+        Metric.CPU_TEMPERATURE: (HardwareReading(None, 61),),
+        Metric.GPU_LOAD: (HardwareReading(0, 76), HardwareReading(1, 42)),
+        Metric.GPU_TEMPERATURE: (HardwareReading(1, 67),),
+        Metric.DISK_LOAD: (HardwareReading(2, 15),),
+    }
+    selected = [
+        Metric.CPU_TEMPERATURE, Metric.GPU_LOAD, Metric.CPU_LOAD,
+        Metric.DISK_LOAD, Metric.GPU_TEMPERATURE, Metric.DISK_TEMPERATURE,
+    ]
+    header = header_metrics(selected, readings)
+    cpu, gpu_0, gpu_1, disk = header.html.split(" &nbsp;·&nbsp; ")
+    assert cpu.count("ЦП") == 1 and cpu.index("61.0") < cpu.index("25.0")
+    assert gpu_0.count("GPU&nbsp;0") == 1 and "76.0" in gpu_0 and "—" in gpu_0
+    assert gpu_1.count("GPU&nbsp;1") == 1 and gpu_1.index("42.0") < gpu_1.index("67.0")
+    assert disk.count("Диск&nbsp;2") == 1 and "15.0" in disk and "—" in disk
+    assert header.width_sample == (
+        "ЦП 125.0 °C 100.0 %  ·  GPU 0 100.0 % 125.0 °C  ·  "
+        "GPU 1 100.0 % 125.0 °C  ·  Диск 2 100.0 % 125.0 °C"
+    )
+
+
 def test_native_bridge_preserves_zero_and_unknown_values() -> None:
     def fill(_collector: int, _mask: int, output: Any, _length: int) -> int:
         output[0] = NativeReading(0, SYSTEM_DEVICE, 0)

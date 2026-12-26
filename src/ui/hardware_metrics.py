@@ -39,23 +39,36 @@ class HeaderMetrics:
 def header_metrics(
     selected: Sequence[Metric], readings: Mapping[Metric, tuple[HardwareReading, ...]],
 ) -> HeaderMetrics:
+    components: dict[str, dict[Metric, dict[int | None, float | None]]] = {}
+    for metric in selected:
+        label = METRIC_LABELS[metric][1]
+        components.setdefault(label, {})[metric] = {
+            reading.device: reading.value for reading in readings.get(metric, ())
+        }
+
     cells: list[str] = []
     widths: list[str] = []
-    for metric in selected:
-        unit = "°C" if metric.is_temperature else "%"
-        widest = "125.0" if metric.is_temperature else "100.0"
-        for reading in readings.get(metric) or (HardwareReading(None, None),):
-            label = METRIC_LABELS[metric][1]
-            if reading.device is not None:
-                label += f" {reading.device}"
-            name = escape(label).replace(" ", "&nbsp;")
-            if reading.value is None:
-                number = '<span style="color:#9ca3af">—</span>'
-            else:
-                color = metric_color(metric, reading.value)
-                number = f'<span style="color:{color};font-weight:600">{reading.value:.1f}</span>'
-            cells.append(f"{name}&nbsp;{number}&nbsp;{unit}")
-            widths.append(f"{label} {widest} {unit}")
+    for label, metrics in components.items():
+        devices: Sequence[int | None] = sorted({
+            device for values in metrics.values() for device in values if device is not None
+        })
+        for device in devices or (None,):
+            name = label if device is None else f"{label} {device}"
+            cell = [escape(name).replace(" ", "&nbsp;")]
+            width = [name]
+            for metric, values in metrics.items():
+                value = values.get(device)
+                unit = "°C" if metric.is_temperature else "%"
+                widest = "125.0" if metric.is_temperature else "100.0"
+                if value is None:
+                    number = '<span style="color:#9ca3af">—</span>'
+                else:
+                    color = metric_color(metric, value)
+                    number = f'<span style="color:{color};font-weight:600">{value:.1f}</span>'
+                cell.extend((number, unit))
+                width.extend((widest, unit))
+            cells.append("&nbsp;".join(cell))
+            widths.append(" ".join(width))
     return HeaderMetrics(" &nbsp;·&nbsp; ".join(cells), "  ·  ".join(widths))
 
 
@@ -71,7 +84,9 @@ class HardwareMetricsSettings(QGroupBox):
         self.fps.setChecked(fps_enabled)
         self.fps.toggled.connect(lambda _checked: self.changed.emit())
         layout.addWidget(self.fps)
-        hint = QLabel("Отметьте нужные показатели. Они появятся справа от FPS в порядке включения.")
+        hint = QLabel(
+            "Отметьте нужные показатели. Компоненты появятся справа от FPS по порядку выбора."
+        )
         hint.setWordWrap(True)
         layout.addWidget(hint)
 
