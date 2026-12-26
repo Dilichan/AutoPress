@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QApplication
 
 from src.backends.monitors import enumerate_monitors
 from src.core.scenario import Scenario
+from src.rendering.multi_dispatcher import MultiRenderDispatcher
 from src.ui.monitor_adapter import match_monitor
 from src.ui.scenario_overlay import ScenarioOverlay
 
@@ -40,6 +41,8 @@ class ScenarioOverlayManager(QObject):
 
         for screen in self._app.screens():
             self._watch_screen(screen)
+
+        self._dispatcher = MultiRenderDispatcher()
 
     def _watch_screen(self, screen: QScreen) -> None:
         screen.geometryChanged.connect(self._schedule_refresh)
@@ -108,6 +111,7 @@ class ScenarioOverlayManager(QObject):
 
                 window = ScenarioOverlay()
                 self._windows.append(window)
+                window.attach_dispatcher(self._dispatcher)
 
                 window.winId()
                 handle = window.windowHandle()
@@ -144,6 +148,7 @@ class ScenarioOverlayManager(QObject):
     def _destroy_windows(self) -> None:
         for window in self._windows:
             window.hide()
+            window.detach_dispatcher()
             window.close()
             window.deleteLater()
 
@@ -156,6 +161,16 @@ class ScenarioOverlayManager(QObject):
         self._closed = True
         self.hide()
         self._scenario = None
+
+        if not self._dispatcher.close(timeout=5.0):
+            error = self._dispatcher.shutdown_error
+
+            if error is not None:
+                logger.error("Render dispatcher shutdown failed: %s", error)
+            else:
+                logger.error("Render dispatcher shutdown timeout")
+        else:
+            logger.info("Render dispatcher stopped")
 
         self._app.screenAdded.disconnect(self._screen_added)
         self._app.screenRemoved.disconnect(self._screen_removed)

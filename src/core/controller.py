@@ -1,5 +1,5 @@
 from pathlib import Path
-from threading import Event, Thread
+from threading import Thread
 
 from src.backends.hook_worker import HookWorker
 from src.backends.keyboard_state import wait_for_modifier_release
@@ -10,6 +10,9 @@ from src.core.event_filter import (
     remove_unmatched_releases,
 )
 from src.core.events import Macro
+from src.core.playback_cancellation import PlaybackCancellation
+from src.core.playback_mode import PlaybackMode
+from src.core.playback_parameters import PlaybackParameters
 from src.core.player import MacroPlayer
 from src.core.recorder import MacroRecorder
 from src.core.state import AppState, StateMachine
@@ -27,9 +30,10 @@ class ApplicationController:
         self.selected_macro: Path | None = None
         self.last_error: Exception | None = None
         self.playback_macro: Macro | None = None
+        self.playback_mode = PlaybackMode.EXACT
 
         self._worker: Thread | None = None
-        self._cancel = Event()
+        self._cancel = PlaybackCancellation()
 
     @property
     def state(self) -> AppState:
@@ -88,10 +92,18 @@ class ApplicationController:
             raise RuntimeError("No macro selected")
 
         return remove_unmatched_releases(
-            remove_service_hotkeys(self.storage.load(self.selected_macro))
+            remove_service_hotkeys(
+                self.storage.load(self.selected_macro),
+                preserve_exact_shortcut=True,
+            )
         )
 
-    def start_playback(self, repeat: bool = True) -> None:
+    def start_playback(
+        self,
+        repeat: bool = True,
+        mode: PlaybackMode = PlaybackMode.EXACT,
+        parameters: PlaybackParameters | None = None,
+    ) -> None:
         if self.selected_macro is None:
             raise RuntimeError("No macro selected")
 
@@ -104,9 +116,10 @@ class ApplicationController:
             raise RuntimeError("Macro is empty")
 
         self.last_error = None
-        self._cancel = Event()
+        self._cancel = PlaybackCancellation()
         self.player.reset_progress()
         self.playback_macro = macro
+        self.playback_mode = mode
         self.machine.transition(AppState.PLAYING)
 
         def run() -> None:
@@ -118,6 +131,8 @@ class ApplicationController:
                     macro,
                     repeat=repeat,
                     cancel=self._cancel,
+                    mode=mode,
+                    parameters=parameters,
                 )
             except Exception as error:
                 self.last_error = error

@@ -93,12 +93,6 @@ class OverlayConfigurator:
             settings.x = self.overlay.x()
             settings.y = self.overlay.y()
 
-        elif key in (Qt.Key.Key_Plus, Qt.Key.Key_Equal):
-            settings.opacity = min(1.0, round(settings.opacity + 0.05, 2))
-
-        elif key == Qt.Key.Key_Minus:
-            settings.opacity = max(0.2, round(settings.opacity - 0.05, 2))
-
         elif key == Qt.Key.Key_Tab:
             screens = QApplication.screens()
             current = self.overlay.screen()

@@ -1,0 +1,267 @@
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QGroupBox,
+    QMessageBox,
+    QPushButton,
+    QVBoxLayout,
+)
+
+from src.storage.settings import AppSettings
+from src.ui.value_slider import ValueSlider
+from src.version import APP_VERSION
+
+
+class SettingsDialog(QDialog):
+    changed = Signal()
+    position_reset = Signal()
+    autostart_changed = Signal(bool)
+
+    def __init__(self, settings: AppSettings) -> None:
+        super().__init__()
+
+        self.setWindowTitle(f"AutoPress {APP_VERSION} | Настройки")
+        self.setMinimumWidth(460)
+        self.setStyleSheet("""
+            QDialog {
+                background: #171b22;
+                color: #e5e7eb;
+                font-family: Segoe UI;
+                font-size: 13px;
+            }
+            QLabel, QCheckBox {
+                color: #e5e7eb;
+            }
+            QGroupBox {
+                color: #93b4ed;
+                font-weight: 600;
+                border: 1px solid #343b46;
+                border-radius: 8px;
+                margin-top: 14px;
+                padding: 14px 10px 10px;
+            }
+            QGroupBox::title {
+                subcontrol-origin: margin;
+                left: 12px;
+                padding: 0 5px;
+            }
+            QSlider::groove:horizontal {
+                background: #343b46;
+                height: 6px;
+                border-radius: 3px;
+            }
+            QSlider::sub-page:horizontal {
+                background: #93b4ed;
+                border-radius: 3px;
+            }
+            QSlider::handle:horizontal {
+                background: #93b4ed;
+                width: 16px;
+                margin: -5px 0;
+                border-radius: 8px;
+            }
+            QSlider::handle:horizontal:hover {
+                background: #c2d6f5;
+            }
+            QPushButton {
+                background: #252c37;
+                color: #e5e7eb;
+                border: 1px solid #414b59;
+                border-radius: 6px;
+                padding: 8px 16px;
+            }
+            QPushButton:hover {
+                background: #343e4d;
+            }
+            QPushButton:pressed {
+                background: #365784;
+            }
+            QCheckBox {
+                spacing: 8px;
+                padding: 3px 0;
+            }
+        """)
+        self.edit_position = False
+
+        layout = QVBoxLayout(self)
+
+        application_group = QGroupBox("Приложение")
+        application_layout = QVBoxLayout(application_group)
+
+        self.autostart = QCheckBox("Запускать при входе в Windows")
+        self.autostart.setEnabled(False)
+        self.autostart.toggled.connect(self.autostart_changed.emit)
+
+        application_layout.addWidget(self.autostart)
+        layout.addWidget(application_group)
+
+        overlay_group = QGroupBox("Оверлей")
+        overlay_layout = QFormLayout(overlay_group)
+
+        self.opacity = ValueSlider(
+            minimum=20,
+            maximum=100,
+            value=settings.overlay.opacity * 100,
+            suffix=" %",
+        )
+
+        self.overlay_visible = QCheckBox("Показывать оверлей")
+        self.overlay_visible.setChecked(settings.overlay.visible)
+
+        self.hints_visible = QCheckBox("Показывать подсказки")
+        self.hints_visible.setChecked(settings.overlay.hints_visible)
+
+        move_button = QPushButton("Изменить положение")
+        move_button.clicked.connect(self.request_position_edit)
+
+        overlay_layout.addRow("Непрозрачность", self.opacity)
+        overlay_layout.addRow(self.overlay_visible)
+        overlay_layout.addRow(self.hints_visible)
+        overlay_layout.addRow(move_button)
+
+        layout.addWidget(overlay_group)
+
+        playback_group = QGroupBox("Воспроизведение")
+        playback_layout = QFormLayout(playback_group)
+
+        self.position = ValueSlider(
+            minimum=0,
+            maximum=100,
+            value=settings.position_variation_px,
+            suffix=" px",
+        )
+
+        self.timing = ValueSlider(
+            minimum=0,
+            maximum=10000,
+            value=settings.time_variation_percent,
+            suffix=" %",
+            scale=100,
+        )
+
+        self.repeat = QCheckBox("Циклическое воспроизведение")
+        self.repeat.setChecked(settings.repeat_playback)
+
+        self.scenario = QCheckBox("Визуализация сценария")
+        self.scenario.setChecked(settings.scenario_visible)
+
+        playback_layout.addRow("Отклонение координат", self.position)
+        playback_layout.addRow("Отклонение времени", self.timing)
+        playback_layout.addRow(self.repeat)
+        playback_layout.addRow(self.scenario)
+
+        layout.addWidget(playback_group)
+
+        updates_group = QGroupBox("Обновления")
+        updates_layout = QVBoxLayout(updates_group)
+
+        self.auto_update = QCheckBox("Автоматически проверять обновления")
+        self.auto_update.setChecked(settings.auto_check_updates)
+
+        updates_layout.addWidget(self.auto_update)
+        layout.addWidget(updates_group)
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok
+            | QDialogButtonBox.StandardButton.Reset
+        )
+
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText(
+            "ОК"
+        )
+        reset = buttons.button(QDialogButtonBox.StandardButton.Reset)
+        reset.setText(
+            "Сбросить настройки"
+        )
+        reset.clicked.connect(self.reset_defaults)
+        buttons.accepted.connect(self.accept)
+
+        layout.addWidget(buttons)
+
+        for control in (self.opacity, self.position, self.timing):
+            control.slider.valueChanged.connect(self.notify_changed)
+
+        for checkbox in (
+            self.overlay_visible,
+            self.hints_visible,
+            self.repeat,
+            self.scenario,
+            self.auto_update,
+        ):
+            checkbox.toggled.connect(self.notify_changed)
+
+    def set_autostart_state(
+        self,
+        enabled: bool,
+        available: bool,
+        reason: str = "",
+    ) -> None:
+        previous = self.autostart.blockSignals(True)
+        try:
+            self.autostart.setChecked(enabled)
+            self.autostart.setEnabled(available)
+            self.autostart.setToolTip(reason)
+        finally:
+            self.autostart.blockSignals(previous)
+
+    def notify_changed(self) -> None:
+        self.changed.emit()
+
+    def reset_defaults(self) -> None:
+        answer = QMessageBox.question(
+            self,
+            "AutoPress",
+            "Сбросить настройки?",
+            QMessageBox.StandardButton.Yes
+            | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+
+        defaults = AppSettings()
+
+        self.blockSignals(True)
+
+        try:
+            self.opacity.slider.setValue(
+                round(defaults.overlay.opacity * 100)
+            )
+            self.position.slider.setValue(defaults.position_variation_px)
+            self.timing.slider.setValue(
+                round(defaults.time_variation_percent * 100)
+            )
+
+            self.overlay_visible.setChecked(defaults.overlay.visible)
+            self.hints_visible.setChecked(defaults.overlay.hints_visible)
+            self.repeat.setChecked(defaults.repeat_playback)
+            self.scenario.setChecked(defaults.scenario_visible)
+            self.auto_update.setChecked(defaults.auto_check_updates)
+        finally:
+            self.blockSignals(False)
+
+        self.position_reset.emit()
+        self.changed.emit()
+
+    def request_position_edit(self) -> None:
+        self.edit_position = True
+        self.accept()
+
+    def values(self, settings: AppSettings) -> AppSettings:
+        updated = settings.model_copy(deep=True)
+
+        updated.overlay.opacity = self.opacity.value() / 100
+        updated.overlay.visible = self.overlay_visible.isChecked()
+        updated.overlay.hints_visible = self.hints_visible.isChecked()
+
+        updated.position_variation_px = int(self.position.value())
+        updated.time_variation_percent = self.timing.value()
+        updated.repeat_playback = self.repeat.isChecked()
+        updated.scenario_visible = self.scenario.isChecked()
+        updated.auto_check_updates = self.auto_update.isChecked()
+
+        return updated

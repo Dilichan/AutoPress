@@ -1,6 +1,6 @@
 ﻿# Rebuilding AutoPress
 
-AutoPress 0.4.0 for Windows x64
+AutoPress 0.5.0 for Windows x64
 
 ## Requirements
 
@@ -52,7 +52,9 @@ See LICENSE, THIRD_PARTY_NOTICES.md and licenses/.
 
 ## Verification status
 
-Independent packaging from a clean Git worktree was successfully tested on Windows on 2026-12-25 without the private signing key.
+Independent packaging of version 0.4.0 from a clean Git worktree was successfully tested on Windows on 2026-12-25 without the private signing key.
+
+Version 0.5.0 was built on Windows 11 x64 with `build.ps1` from a clean checkout of `81f7d45` using the pinned environments and without the release signing key. The executable was checked for PE version 0.5.0, the Windows GUI subsystem, the administrator manifest and bundled license files. The source archive was checked against the library versions in the build environment.
 
 Rebuilding with modified LGPL libraries remains unverified.
 

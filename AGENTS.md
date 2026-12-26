@@ -28,7 +28,6 @@
 - Use RustDesk only as a technical reference for reliability.
 - Review third-party licenses before reusing code.
 - Do not modify Windows security settings.
-- Do not implement detection evasion.
 - Do not introduce kernel drivers without explicit approval.
 - Run tests and lint checks before committing.
 
@@ -115,6 +114,29 @@
 - Target initial rendering below 500 ms for the reference benchmark.
 - Target average progress updates below 16.7 ms.
 - Do not sacrifice playback accuracy for rendering performance.
+
+## Benchmark architecture
+- Benchmark production implementations directly from src.
+- Never duplicate production algorithms in benchmark scripts.
+- Keep synthetic workload generation separate from production logic.
+- Use independent reference implementations only for correctness verification.
+- Exercise the same execution paths used by the application.
+- Benchmark CPU, GPU and automatic fallback through production rendering interfaces.
+- Measure asynchronous rendering through actual completion.
+- Preserve normal Qt update scheduling and regional repaint behavior.
+- Never force full repainting when measuring incremental rendering.
+- Use safe simulated input backends for automated playback benchmarks.
+- Separate workload generation, validation and measured execution time.
+- Record workload seeds and support deterministic replay.
+- Use identical workloads for CPU and GPU comparisons.
+- Record requested and actual rendering backends.
+- Record application version, Git commit, working tree status and hardware.
+- Version benchmark schemas and preserve historical results.
+- Compare only compatible benchmark configurations.
+- Keep profiling instrumentation separate from production algorithms.
+- Update benchmarks when public interfaces or workload requirements change, not when internal algorithms change.
+- Preserve existing workload profiles and correctness checks.
+- Store benchmark reports outside the tracked source tree.
 
 ## Release management
 - Keep application version centralized in src/version.py.

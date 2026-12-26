@@ -4,7 +4,10 @@ from threading import Event, Thread
 
 from src.backends import winapi as api
 from src.backends.hooks import decode_keyboard, decode_mouse
+from src.backends.monitors import enumerate_monitors
+from src.core.coordinate_normalizer import CoordinateNormalizer
 from src.core.recorder import MacroRecorder
+from src.core.screen_bounds import ScreenBounds
 
 
 class HookWorker:
@@ -15,6 +18,7 @@ class HookWorker:
         self._ready = Event()
         self._stop = Event()
         self._error: Exception | None = None
+        self._normalizer: CoordinateNormalizer | None = None
 
     @property
     def is_running(self) -> bool:
@@ -30,6 +34,11 @@ class HookWorker:
 
         if not self.recorder.is_recording:
             raise RuntimeError("Recording must be started first")
+
+        self._normalizer = CoordinateNormalizer(
+            ScreenBounds(m.x, m.y, m.width, m.height)
+            for m in enumerate_monitors()
+        )
 
         self._ready.clear()
         self._stop.clear()
@@ -116,6 +125,16 @@ class HookWorker:
                 event = decode_mouse(message, data)
 
                 if event is not None:
+                    if self._normalizer is not None:
+                        x, y = self._normalizer.normalize(
+                            data.pt.x, data.pt.y
+                        )
+
+                        if (x, y) != (data.pt.x, data.pt.y):
+                            event = event.model_copy(
+                                update={"x": x, "y": y}
+                            )
+
                     self.recorder.record(event)
 
         except Exception as error:

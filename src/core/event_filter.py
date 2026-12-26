@@ -1,5 +1,5 @@
 from src.core.events import InputEvent, KeyboardEvent, Macro, MouseButtonEvent
-from src.core.hotkeys import DEFAULT_HOTKEYS
+from src.core.hotkeys import DEFAULT_HOTKEYS, HotkeyAction
 
 MODIFIER_KEYS = {
     0x10: 0x0004,
@@ -16,7 +16,16 @@ MODIFIER_KEYS = {
 }
 
 
-def remove_service_hotkeys(macro: Macro) -> Macro:
+def remove_service_hotkeys(
+    macro: Macro,
+    *,
+    preserve_exact_shortcut: bool = False,
+) -> Macro:
+    hotkeys = tuple(
+        hotkey for hotkey in DEFAULT_HOTKEYS
+        if not preserve_exact_shortcut
+        or hotkey.action != HotkeyAction.PLAY_EXACT
+    )
     held: set[int] = set()
     suppressed: set[int] = set()
     result: list[InputEvent] = []
@@ -51,7 +60,7 @@ def remove_service_hotkeys(macro: Macro) -> Macro:
             modifiers |= MODIFIER_KEYS[key]
 
         if event.pressed and any(
-            hotkey.vk == vk and hotkey.modifiers == modifiers for hotkey in DEFAULT_HOTKEYS
+            hotkey.vk == vk and hotkey.modifiers == modifiers for hotkey in hotkeys
         ):
             suppressed.add(vk)
             continue

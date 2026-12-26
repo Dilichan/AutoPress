@@ -6,10 +6,13 @@ from time import monotonic, sleep
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
+from src.backends.autostart import AutostartManager
 from src.backends.emergency import EmergencyMonitor
 from src.backends.hotkey_manager import HotkeyManager
 from src.core.controller import ApplicationController
 from src.core.hotkeys import HotkeyAction
+from src.core.playback_mode import PlaybackMode
+from src.core.playback_parameters import PlaybackParameters
 from src.core.runtime import (
     SingleInstance,
     application_root,
@@ -18,13 +21,17 @@ from src.core.runtime import (
     install_exception_handlers,
     install_native_diagnostics,
 )
-from src.core.scenario import build_scenario
 from src.core.state import AppState
 from src.storage.settings import AppSettings, SettingsStorage
 from src.ui.macro_library import MacroLibrary
 from src.ui.overlay import Overlay
 from src.ui.overlay_configurator import OverlayConfigurator
+from src.ui.playback_visualization_sync import (
+    PLAYBACK_POLL_INTERVAL_MS,
+    PlaybackVisualizationSync,
+)
 from src.ui.scenario_overlay_manager import ScenarioOverlayManager
+from src.ui.settings_dialog import SettingsDialog
 from src.ui.tray import ApplicationTray
 from src.ui.update_controller import UpdateController
 from src.updates.install_target import supports_self_update
@@ -127,6 +134,8 @@ def main() -> int:
 
     restore_selection()
 
+    visualization_sync = PlaybackVisualizationSync(scenario_overlay)
+
     def refresh_scenario() -> None:
         if not settings.scenario_visible:
             scenario_overlay.hide()
@@ -145,14 +154,14 @@ def main() -> int:
                 controller.state in (AppState.PLAYING, AppState.STOPPING)
                 and controller.playback_macro is not None
             ):
-                macro = controller.playback_macro
-                progress = controller.player.progress.event_index
+                cycle_macro, snapshot = controller.player.cycle_snapshot()
+                macro = cycle_macro or controller.playback_macro
+                progress = snapshot.event_index
             else:
                 macro = controller.load_selected_macro()
                 progress = -1
 
-            scenario_overlay.set_scenario(build_scenario(macro))
-            scenario_overlay.set_progress(progress)
+            visualization_sync.refresh(macro, progress)
             scenario_overlay.show()
 
         except Exception:
@@ -207,6 +216,15 @@ def main() -> int:
         library.raise_()
         library.activateWindow()
 
+    return_to_settings = False
+
+    def reopen_settings() -> None:
+        nonlocal return_to_settings
+
+        if return_to_settings and not shutting_down:
+            return_to_settings = False
+            open_settings()
+
     def finish_configuration(save: bool) -> None:
         controller.machine.transition(AppState.IDLE)
         overlay.set_state(AppState.IDLE)
@@ -214,13 +232,22 @@ def main() -> int:
         if save:
             settings_storage.save(settings)
 
+        if return_to_settings and not shutting_down:
+            QTimer.singleShot(0, reopen_settings)
+
     configurator = OverlayConfigurator(overlay, finish_configuration)
     overlay.key_handler = configurator.handle_key
 
     previous_state = controller.state
 
     def emergency_stop(source: str = "Hotkey or tray") -> None:
+        nonlocal return_to_settings
+        return_to_settings = False
+
         try:
+            if settings_dialog is not None:
+                settings_dialog.reject()
+
             if library is not None:
                 library.reject()
 
@@ -236,8 +263,145 @@ def main() -> int:
         controller.request_playback_cancel,
     )
 
+    settings_dialog: SettingsDialog | None = None
+
+    def open_settings() -> None:
+        nonlocal settings_dialog, return_to_settings
+
+        if controller.state != AppState.IDLE:
+            return
+
+        if settings_dialog is not None:
+            return
+
+        dialog = SettingsDialog(settings)
+
+        try:
+            autostart = AutostartManager()
+
+            def refresh_autostart() -> None:
+                available = autostart.available()
+                enabled = autostart.enabled()
+
+                dialog.set_autostart_state(
+                    enabled,
+                    available or enabled,
+                    "" if available or enabled else "Требуется защищённая установка AutoPress.",
+                )
+
+            def change_autostart(enabled: bool) -> None:
+                try:
+                    autostart.set_enabled(enabled)
+                    refresh_autostart()
+                    logger.info("Windows autostart: %s", enabled)
+                except Exception:
+                    logger.exception("Autostart configuration failed")
+                    try:
+                        refresh_autostart()
+                    except Exception:
+                        dialog.set_autostart_state(False, False, "Не удалось проверить автозапуск.")
+
+                    QMessageBox.warning(
+                        dialog,
+                        "AutoPress",
+                        "Не удалось изменить автозапуск. Подробности в журнале.",
+                    )
+
+            refresh_autostart()
+            dialog.autostart_changed.connect(change_autostart)
+
+        except Exception:
+            logger.exception("Autostart initialization failed")
+            dialog.set_autostart_state(False, False, "Планировщик заданий недоступен.")
+
+        settings_dialog = dialog
+        overlay.settings_open = True
+
+        controller.machine.transition(AppState.CONFIGURING)
+        tray.set_state(AppState.CONFIGURING)
+
+        accepted = False
+
+        save_timer = QTimer(dialog)
+        save_timer.setSingleShot(True)
+        save_timer.setInterval(300)
+
+        def save_settings() -> None:
+            try:
+                settings_storage.save(settings)
+            except OSError as error:
+                logger.exception("Settings save error: %s", error)
+
+        def apply_settings() -> None:
+            updated = dialog.values(settings)
+            scenario_changed = settings.scenario_visible != updated.scenario_visible
+
+            for field, value in updated.overlay.model_dump().items():
+                setattr(settings.overlay, field, value)
+
+            settings.position_variation_px = updated.position_variation_px
+            settings.time_variation_percent = updated.time_variation_percent
+            settings.repeat_playback = updated.repeat_playback
+            settings.scenario_visible = updated.scenario_visible
+            settings.auto_check_updates = updated.auto_check_updates
+
+            overlay.setWindowOpacity(settings.overlay.opacity)
+            overlay.refresh()
+
+            tray.set_scenario_visible(settings.scenario_visible)
+            tray.set_auto_update(settings.auto_check_updates)
+
+            if scenario_changed:
+                refresh_scenario()
+
+            save_timer.start()
+
+        save_timer.timeout.connect(save_settings)
+
+        def reset_overlay_position() -> None:
+            settings.overlay.x = None
+            settings.overlay.y = None
+            settings.overlay.monitor = None
+            overlay.restore_position()
+            save_timer.start()
+
+        dialog.position_reset.connect(reset_overlay_position)
+        dialog.changed.connect(apply_settings)
+
+        try:
+            accepted = dialog.exec() == QDialog.DialogCode.Accepted
+        finally:
+            save_timer.stop()
+            save_settings()
+
+            settings_dialog = None
+            overlay.settings_open = False
+
+            if controller.state == AppState.CONFIGURING:
+                controller.machine.transition(AppState.IDLE)
+
+            overlay.set_state(controller.state)
+            tray.set_state(controller.state)
+
+        if accepted and dialog.edit_position:
+            return_to_settings = True
+            controller.machine.transition(AppState.CONFIGURING)
+            overlay.set_state(AppState.CONFIGURING)
+            configurator.start()
+
     def handle_hotkey(action: HotkeyAction) -> None:
         try:
+            if settings_dialog is not None:
+                if action == HotkeyAction.OVERLAY_SETTINGS:
+                    settings_dialog.reject()
+                elif action == HotkeyAction.EMERGENCY_STOP:
+                    settings_dialog.reject()
+                    emergency_stop()
+                elif action == HotkeyAction.EXIT:
+                    settings_dialog.reject()
+                    app.quit()
+                return
+
             if action == HotkeyAction.EXIT:
                 app.quit()
                 return
@@ -303,9 +467,7 @@ def main() -> int:
 
             if action == HotkeyAction.OVERLAY_SETTINGS:
                 if controller.state == AppState.IDLE:
-                    controller.machine.transition(AppState.CONFIGURING)
-                    overlay.set_state(AppState.CONFIGURING)
-                    configurator.start()
+                    open_settings()
                 elif configurator.active:
                     configurator.finish(True)
                 return
@@ -331,10 +493,22 @@ def main() -> int:
                     refresh_scenario()
                     logger.info("Saved: %s", path)
 
-            elif action == HotkeyAction.PLAY:
+            elif action in (HotkeyAction.PLAY, HotkeyAction.PLAY_EXACT):
                 if controller.state == AppState.IDLE:
                     restore_selection()
-                    controller.start_playback(repeat=settings.repeat_playback)
+                    mode = (
+                        PlaybackMode.EXACT
+                        if action == HotkeyAction.PLAY_EXACT
+                        else PlaybackMode.VARIATION
+                    )
+                    controller.start_playback(
+                        repeat=settings.repeat_playback,
+                        mode=mode,
+                        parameters=PlaybackParameters(
+                            position_px=settings.position_variation_px,
+                            time_percent=settings.time_variation_percent,
+                        ),
+                    )
                     emergency.start()
                     refresh_scenario()
                 elif controller.state == AppState.PLAYING:
@@ -347,7 +521,9 @@ def main() -> int:
             elif action == HotkeyAction.HELP:
                 overlay.toggle_hints()
                 settings_storage.save(settings)
-                logger.info("Ctrl+X: Record | Ctrl+B: Play | F12 / Ctrl+Alt+Esc: Stop")
+                logger.info(
+                    "Ctrl+X: Record | Ctrl+B: Play | Ctrl+N: Exact | F12 / Ctrl+Alt+Esc: Stop"
+                )
 
         except Exception as error:
             logger.exception("Application error: %s", error)
@@ -363,15 +539,22 @@ def main() -> int:
         controller.poll()
         current = controller.state
 
+        cycle_macro, snapshot = controller.player.cycle_snapshot()
+        playback_states = (AppState.PLAYING, AppState.STOPPING)
+
         if (
             scenario_overlay.isVisible()
+            and current in playback_states
             and controller.playback_macro is not None
-            and (
-                current in (AppState.PLAYING, AppState.STOPPING)
-                or previous_state in (AppState.PLAYING, AppState.STOPPING)
-            )
         ):
-            scenario_overlay.set_progress(controller.player.progress.event_index)
+            visualization_sync.update(
+                controller.playback_macro,
+                cycle_macro,
+                snapshot,
+            )
+
+        elif previous_state in playback_states and current not in playback_states:
+            refresh_scenario()
 
         if previous_state == AppState.RECORDING and current != AppState.RECORDING:
             refresh_scenario()
@@ -379,6 +562,8 @@ def main() -> int:
         overlay.set_selected_macro(
             selected.stem if selected is not None and selected.is_file() else None
         )
+        overlay.playback_mode = controller.playback_mode
+        overlay.playback_cycle = snapshot.cycle
         overlay.set_state(current)
 
         if current != previous_state:
@@ -449,8 +634,11 @@ def main() -> int:
 
     if conflicts:
         logger.error("Hotkey conflicts: %s", conflicts)
-        manager.unregister()
-        instance.release()
+        try:
+            scenario_overlay.close()
+        finally:
+            manager.unregister()
+            instance.release()
         return 1
 
     tray.set_scenario_visible(settings.scenario_visible)
@@ -458,7 +646,7 @@ def main() -> int:
     tray.show()
 
     timer = QTimer()
-    timer.setInterval(30)
+    timer.setInterval(PLAYBACK_POLL_INTERVAL_MS)
     timer.timeout.connect(poll)
     timer.start()
 
@@ -470,15 +658,35 @@ def main() -> int:
     shutting_down = False
 
     def shutdown() -> None:
-        nonlocal shutting_down
+        nonlocal shutting_down, return_to_settings
 
         if shutting_down:
             return
 
         shutting_down = True
+        return_to_settings = False
         logger.info("Application shutdown")
         timer.stop()
         update_timer.stop()
+
+        controller.request_playback_cancel()
+
+        try:
+            controller.emergency_stop()
+        except Exception:
+            logger.exception("Emergency stop during shutdown failed")
+
+        deadline = monotonic() + 5
+
+        while controller.state == AppState.STOPPING:
+            controller.poll()
+
+            if monotonic() >= deadline:
+                logger.error("Input shutdown timeout")
+                break
+
+            sleep(0.01)
+
         update_manager.close()
         update_controller.close()
 
@@ -495,18 +703,6 @@ def main() -> int:
         overlay.close()
         emergency.stop()
         manager.unregister()
-        controller.emergency_stop()
-
-        deadline = monotonic() + 5
-
-        while controller.state == AppState.STOPPING:
-            controller.poll()
-
-            if monotonic() >= deadline:
-                logger.error("Shutdown timeout")
-                break
-
-            sleep(0.01)
 
     app.aboutToQuit.connect(shutdown)
 
@@ -546,6 +742,11 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--gpu-worker"]:
+        from src.rendering.worker import main as gpu_worker_main
+
+        sys.exit(gpu_worker_main())
+
     from src.updates.helper_entry import dispatch_update_helper
 
     helper_result = dispatch_update_helper(sys.argv[1:])

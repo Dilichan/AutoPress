@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 from src.core.hotkeys import HotkeyAction
 from src.core.state import AppState
 from src.ui.licenses_dialog import LicensesDialog
+from src.version import APP_VERSION
 
 STATE_COLORS = {
     AppState.IDLE: "#94a3b8",
@@ -71,6 +72,9 @@ class ApplicationTray(QObject):
         self.tray = QSystemTrayIcon(self)
         self.menu = QMenu()
 
+        version = self.menu.addAction(f"AutoPress {APP_VERSION}")
+        version.setEnabled(False)
+
         self.status = self.menu.addAction("Ожидание")
         self.status.setEnabled(False)
 
@@ -86,7 +90,7 @@ class ApplicationTray(QObject):
         self.scenario.setCheckable(True)
         self.scenario.triggered.connect(lambda: callback(HotkeyAction.SCENARIO_VISIBILITY))
 
-        self.configuration = self.menu.addAction("Настройка оверлея")
+        self.configuration = self.menu.addAction("Настройки")
         self.configuration.triggered.connect(lambda: callback(HotkeyAction.OVERLAY_SETTINGS))
 
         folder = self.menu.addAction("Открыть папку записей")
@@ -164,7 +168,7 @@ class ApplicationTray(QObject):
         color = STATE_COLORS.get(state, "#60a5fa")
 
         self.tray.setIcon(make_icon(color))
-        self.tray.setToolTip(f"AutoPress\n{label}")
+        self.tray.setToolTip(f"AutoPress {APP_VERSION}\n{label}")
         self.status.setText(f"Состояние: {label}")
 
         idle = state == AppState.IDLE

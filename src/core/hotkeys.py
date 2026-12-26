@@ -7,6 +7,7 @@ from src.backends import winapi as api
 class HotkeyAction(StrEnum):
     RECORD = "record"
     PLAY = "play"
+    PLAY_EXACT = "play_exact"
     HELP = "help"
     SCENARIO_VISIBILITY = "scenario_visibility"
     MACROS = "macros"
@@ -36,6 +37,7 @@ DEFAULT_HOTKEYS = (
     Hotkey(HotkeyAction.EXIT, api.MOD_CONTROL | api.MOD_ALT, 0x51, "Ctrl+Alt+Q"),
     Hotkey(HotkeyAction.RECORD, api.MOD_CONTROL, 0x58, "Ctrl+X"),
     Hotkey(HotkeyAction.PLAY, api.MOD_CONTROL, 0x42, "Ctrl+B"),
+    Hotkey(HotkeyAction.PLAY_EXACT, api.MOD_CONTROL, 0x4E, "Ctrl+N"),
     Hotkey(HotkeyAction.HELP, api.MOD_CONTROL, 0x48, "Ctrl+H"),
     Hotkey(HotkeyAction.MACROS, api.MOD_CONTROL, 0x4D, "Ctrl+M"),
     Hotkey(
