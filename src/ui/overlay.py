@@ -85,9 +85,6 @@ class Overlay(QWidget):
         self._hardware = HeaderMetrics("", "")
         self.timer_label = QLabel()
         self.timer_label.hide()
-        self.activity_label = QLabel()
-        self.activity_label.setStyleSheet("color: #4ade80;")
-        self.activity_label.hide()
 
         self.selected_label = QLabel()
         self.selected_label.setTextFormat(Qt.TextFormat.PlainText)
@@ -104,7 +101,6 @@ class Overlay(QWidget):
         content.addWidget(self.heading)
         content.addWidget(self.selected_label)
         content.addWidget(self.timer_label)
-        content.addWidget(self.activity_label)
         content.addWidget(self.details)
 
         layout = QVBoxLayout(self)
@@ -308,7 +304,6 @@ class Overlay(QWidget):
                     "Ctrl+N  Точное воспроизведение\n"
                     "Ctrl+M  Библиотека макросов\n"
                     "Ctrl+Alt+T  Таймер\n"
-                    "Ctrl+Alt+A  Визуализировать историю\n"
                     "Ctrl+Alt+O  Настройки\n"
                     "Ctrl+Alt+H  Скрыть оверлей\n"
                     "Ctrl+Alt+V  Визуализация сценария\n"

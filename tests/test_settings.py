@@ -1,4 +1,5 @@
-﻿from pathlib import Path
+﻿import json
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -97,3 +98,24 @@ def test_legacy_settings_variation_defaults() -> None:
 
     assert settings.position_variation_px == 5
     assert settings.time_variation_percent == 0.3
+
+
+def test_settings_from_activity_history_build_preserve_other_preferences(tmp_path: Path) -> None:
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({
+        "schema_version": 1,
+        "overlay": {"opacity": 0.6},
+        "selected_macro": "saved",
+        "fps_monitor_enabled": False,
+        "activity": {"enabled": True, "paused": False, "exclusions": ["private.exe"]},
+    }), encoding="utf-8")
+
+    storage = SettingsStorage(path)
+    settings = storage.load()
+    assert settings.overlay.opacity == 0.6
+    assert settings.selected_macro == "saved"
+    assert not settings.fps_monitor_enabled
+
+    storage.save(settings)
+    assert "activity" not in json.loads(path.read_text(encoding="utf-8"))
+    assert storage.load() == settings

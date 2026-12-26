@@ -2,7 +2,6 @@ import ctypes
 import os
 from ctypes import wintypes
 from dataclasses import dataclass
-from pathlib import PureWindowsPath
 
 import pywintypes
 import win32api
@@ -17,7 +16,6 @@ class Foreground:
     window: int
     pid: int
     created: int
-    executable: str
 
 
 class DesktopContext:
@@ -60,9 +58,8 @@ class DesktopContext:
             handle = win32api.OpenProcess(0x1000, False, pid)
             try:
                 times = win32process.GetProcessTimes(handle)
-                name = PureWindowsPath(win32process.GetModuleFileNameEx(handle, 0)).name
                 created = int(times["CreationTime"].timestamp() * 1e6)
-                self.current = Foreground(hwnd, pid, created, name)
+                self.current = Foreground(hwnd, pid, created)
             finally:
                 win32api.CloseHandle(handle)
             self.last_external = self.current

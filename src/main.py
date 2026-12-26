@@ -28,8 +28,6 @@ from src.core.runtime import (
 )
 from src.core.state import AppState
 from src.storage.settings import AppSettings, KeyTimerSettings, SettingsStorage
-from src.ui.activity_replay import ActivityReplay
-from src.ui.activity_service import ActivityService
 from src.ui.desktop_events import DesktopEvents
 from src.ui.installation_controller import InstallationController
 from src.ui.key_timer import KeyTimerController
@@ -288,7 +286,6 @@ def main() -> int:
         nonlocal return_to_settings
         return_to_settings = False
         key_timer.cancel()
-        activity_replay.stop()
 
         try:
             if settings_dialog is not None:
@@ -310,10 +307,6 @@ def main() -> int:
     )
 
     settings_dialog: SettingsDialog | None = None
-
-    def open_activity() -> None:
-        if not locked:
-            activity_replay.toggle()
 
     def open_settings() -> None:
         nonlocal settings_dialog, return_to_settings
@@ -409,8 +402,6 @@ def main() -> int:
             settings.auto_check_updates = updated.auto_check_updates
             settings.fps_monitor_enabled = updated.fps_monitor_enabled
             settings.hardware_metrics = updated.hardware_metrics
-            settings.activity = updated.activity
-            history.configure(settings.activity)
             refresh_desktop()
 
             overlay.setWindowOpacity(settings.overlay.opacity)
@@ -453,8 +444,6 @@ def main() -> int:
 
         if accepted and dialog.installation_action is not None:
             handle_hotkey(dialog.installation_action)
-        elif accepted and dialog.visualize_history and not locked:
-            activity_replay.start(dialog.history_start_ms())
         elif accepted and dialog.edit_position:
             return_to_settings = True
             controller.machine.transition(AppState.CONFIGURING)
@@ -554,10 +543,6 @@ def main() -> int:
                     tray.menu.popup(position)
                 return
 
-            if action == HotkeyAction.ACTIVITY_HISTORY and controller.state == AppState.IDLE:
-                open_activity()
-                return
-
             if action == HotkeyAction.SCENARIO_VISIBILITY:
                 if controller.state not in (
                     AppState.IDLE,
@@ -588,7 +573,6 @@ def main() -> int:
             if action == HotkeyAction.RECORD:
                 if controller.state == AppState.IDLE:
                     key_timer.cancel()
-                    activity_replay.stop()
                     scenario_overlay.hide()
                     controller.start_recording()
                     emergency.start()
@@ -605,7 +589,6 @@ def main() -> int:
             elif action in (HotkeyAction.PLAY, HotkeyAction.PLAY_EXACT):
                 if controller.state == AppState.IDLE:
                     key_timer.cancel()
-                    activity_replay.stop()
                     restore_selection()
                     mode = (
                         PlaybackMode.EXACT
@@ -646,9 +629,6 @@ def main() -> int:
     desktop = DesktopContext()
     fps = FpsMonitor()
     hardware = HardwareMonitor()
-    history = ActivityService(root / "activity" / "history.sqlite3", controller.hooks, desktop)
-    activity_replay = ActivityReplay(history, tray.notify)
-    history.configure(settings.activity)
     desktop.refresh()
     locked = False
 
@@ -679,9 +659,7 @@ def main() -> int:
         nonlocal locked
         locked = blocked
         key_timer.cancel()
-        activity_replay.stop()
         desktop.reset()
-        history.suspend()
 
     desktop_events = DesktopEvents(int(overlay.winId()), desktop_changed)
     app.installNativeEventFilter(desktop_events)
@@ -694,11 +672,6 @@ def main() -> int:
         metrics = settings.hardware_metrics if not locked and overlay.isVisible() else []
         hardware.configure(metrics)
         overlay.set_hardware_metrics(metrics, hardware.snapshot())
-        history.tick(not locked and (not settings.activity.enabled or desktop.interactive()))
-        if settings.activity.enabled:
-            overlay.activity_label.setText(f"История · {history.status}")
-        tray.set_history_replay(activity_replay.active)
-        overlay.activity_label.setVisible(settings.activity.enabled)
 
     desktop_timer = QTimer()
     desktop_timer.setInterval(200)
@@ -850,11 +823,6 @@ def main() -> int:
         desktop_timer.stop()
         fps.close()
         hardware.close()
-        activity_replay.close()
-        try:
-            history.close()
-        except Exception:
-            logger.error("Activity history did not finish shutting down")
         app.removeNativeEventFilter(desktop_events)
         desktop_events.close()
         timer.stop()

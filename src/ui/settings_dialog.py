@@ -1,5 +1,3 @@
-from datetime import datetime
-
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -8,20 +6,16 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QFrame,
     QGroupBox,
-    QHBoxLayout,
     QLabel,
-    QLineEdit,
     QMessageBox,
     QPushButton,
     QScrollArea,
-    QSlider,
     QVBoxLayout,
     QWidget,
 )
 
-from src.core.activity import HISTORY_WINDOW_MS, epoch_millis
 from src.core.hotkeys import HotkeyAction
-from src.storage.settings import ActivitySettings, AppSettings
+from src.storage.settings import AppSettings
 from src.ui.hardware_metrics import HardwareMetricsSettings
 from src.ui.value_slider import ValueSlider
 from src.version import APP_VERSION
@@ -98,7 +92,6 @@ class SettingsDialog(QDialog):
             }
         """)
         self.edit_position = False
-        self.visualize_history = False
         self.installation_action: HotkeyAction | None = None
 
         dialog_layout = QVBoxLayout(self)
@@ -232,50 +225,6 @@ class SettingsDialog(QDialog):
         updates_layout.addWidget(self.auto_update)
         layout.addWidget(updates_group)
 
-        activity = QGroupBox("История активности")
-        activity_layout = QVBoxLayout(activity)
-        self.activity_enabled = QCheckBox("Записывать активность · хранение 24 часа")
-        self.activity_enabled.setChecked(settings.activity.enabled)
-        activity_layout.addWidget(self.activity_enabled)
-
-        self._history_end_ms = epoch_millis(datetime.now()) // 60_000 * 60_000
-        self.activity_start_label = QLabel()
-        activity_layout.addWidget(self.activity_start_label)
-        self.activity_timeline = QSlider(Qt.Orientation.Horizontal)
-        self.activity_timeline.setAccessibleName("Начало просмотра истории")
-        self.activity_timeline.setRange(0, HISTORY_WINDOW_MS // 60_000)
-        self.activity_timeline.setPageStep(60)
-        self.activity_timeline.valueChanged.connect(self.refresh_history_start)
-        activity_layout.addWidget(self.activity_timeline)
-        timeline_labels = QHBoxLayout()
-        timeline_labels.addWidget(QLabel("24 ч назад"))
-        timeline_labels.addStretch()
-        timeline_labels.addWidget(QLabel("Сейчас"))
-        activity_layout.addLayout(timeline_labels)
-        self.refresh_history_start()
-
-        self.activity_replay = QPushButton("Визуализировать историю")
-        self.activity_replay.clicked.connect(self.request_history)
-        activity_layout.addWidget(self.activity_replay)
-
-        activity_options = QPushButton("Пауза и исключения")
-        activity_options.setCheckable(True)
-        activity_layout.addWidget(activity_options)
-        extra = QWidget()
-        extra_layout = QFormLayout(extra)
-        extra_layout.setContentsMargins(0, 0, 0, 0)
-        self.activity_pause = QCheckBox("Приостановить запись")
-        self.activity_pause.setChecked(settings.activity.paused)
-        self.activity_excluded = QLineEdit(", ".join(settings.activity.exclusions))
-        self.activity_excluded.setPlaceholderText("Например: browser.exe, messenger.exe")
-        extra_layout.addRow(self.activity_pause)
-        extra_layout.addRow("Исключённые EXE", self.activity_excluded)
-        activity_layout.addWidget(extra)
-        activity_options.toggled.connect(extra.setVisible)
-        activity_options.setChecked(settings.activity.paused)
-        extra.setVisible(settings.activity.paused)
-        layout.addWidget(activity)
-
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok
             | QDialogButtonBox.StandardButton.Reset
@@ -302,11 +251,8 @@ class SettingsDialog(QDialog):
             self.repeat,
             self.scenario,
             self.auto_update,
-            self.activity_enabled,
-            self.activity_pause,
         ):
             checkbox.toggled.connect(self.notify_changed)
-        self.activity_excluded.editingFinished.connect(self.notify_changed)
 
     def set_installation_state(
         self, *, installed: bool, can_install: bool, can_remove: bool, offer_on_startup: bool,
@@ -328,18 +274,6 @@ class SettingsDialog(QDialog):
     def request_installation(self, action: HotkeyAction) -> None:
         self.installation_action = action
         self.accept()
-
-    def request_history(self) -> None:
-        self.visualize_history = True
-        self.accept()
-
-    def history_start_ms(self) -> int:
-        minutes_ago = self.activity_timeline.maximum() - self.activity_timeline.value()
-        return self._history_end_ms - minutes_ago * 60_000
-
-    def refresh_history_start(self) -> None:
-        start = datetime.fromtimestamp(self.history_start_ms() / 1000)
-        self.activity_start_label.setText(f"Начало просмотра · {start:%d.%m %H:%M}")
 
     def set_autostart_state(
         self,
@@ -415,12 +349,5 @@ class SettingsDialog(QDialog):
         updated.auto_check_updates = self.auto_update.isChecked()
         updated.fps_monitor_enabled = self.hardware_metrics.fps.isChecked()
         updated.hardware_metrics = self.hardware_metrics.selected
-        updated.activity = ActivitySettings(
-            enabled=self.activity_enabled.isChecked(), paused=self.activity_pause.isChecked(),
-            exclusions=[
-                name.strip().casefold() for name in self.activity_excluded.text().split(",")
-                if name.strip()
-            ][:100],
-        )
 
         return updated

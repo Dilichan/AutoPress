@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from src.core.hardware_metrics import HardwareMetric
 
@@ -25,12 +25,6 @@ class KeyTimerSettings(BaseModel):
     hide_on_start: bool = True
 
 
-class ActivitySettings(BaseModel):
-    enabled: bool = False
-    paused: bool = False
-    exclusions: list[str] = Field(default_factory=list, max_length=100)
-
-
 class AppSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -45,7 +39,14 @@ class AppSettings(BaseModel):
     key_timer: KeyTimerSettings = Field(default_factory=KeyTimerSettings)
     fps_monitor_enabled: bool = True
     hardware_metrics: list[HardwareMetric] = Field(default_factory=list)
-    activity: ActivitySettings = Field(default_factory=ActivitySettings)
+
+    @model_validator(mode="before")
+    @classmethod
+    def discard_retired_activity_settings(cls, values: object) -> object:
+        if isinstance(values, dict) and "activity" in values:
+            values = dict(values)
+            values.pop("activity")
+        return values
 
     @field_validator("hardware_metrics")
     @classmethod

@@ -13,7 +13,6 @@ class HotkeyAction(StrEnum):
     MACROS = "macros"
     KEY_TIMER = "key_timer"
     CANCEL_KEY_TIMER = "cancel_key_timer"
-    ACTIVITY_HISTORY = "activity_history"
     OVERLAY_SETTINGS = "overlay_settings"
     OVERLAY_VISIBILITY = "overlay_visibility"
     OVERLAY_MENU = "overlay_menu"
@@ -47,7 +46,6 @@ DEFAULT_HOTKEYS = (
     Hotkey(HotkeyAction.HELP, api.MOD_CONTROL, 0x48, "Ctrl+H"),
     Hotkey(HotkeyAction.MACROS, api.MOD_CONTROL, 0x4D, "Ctrl+M"),
     Hotkey(HotkeyAction.KEY_TIMER, api.MOD_CONTROL | api.MOD_ALT, 0x54, "Ctrl+Alt+T"),
-    Hotkey(HotkeyAction.ACTIVITY_HISTORY, api.MOD_CONTROL | api.MOD_ALT, 0x41, "Ctrl+Alt+A"),
     Hotkey(HotkeyAction.OVERLAY_MENU, api.MOD_CONTROL | api.MOD_ALT, 0x20, "Ctrl+Alt+Space"),
     Hotkey(
         HotkeyAction.OVERLAY_SETTINGS,

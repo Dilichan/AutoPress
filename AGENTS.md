@@ -98,8 +98,7 @@
 - Provide Ctrl+Alt+Esc as a registered fallback shortcut.
 - Keep emergency cancellation independent of overlay visibility.
 - Release all simulated keys and mouse buttons after cancellation.
-- Decode keyboard events only during explicit macro recording. Opt-in activity history may
-  count physical presses without capturing key identities, text, or sequences.
+- Decode keyboard events only during explicit macro recording.
 - Emergency monitoring must not store keyboard events.
 
 ## Scenario visualization

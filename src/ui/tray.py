@@ -89,9 +89,6 @@ class ApplicationTray(QObject):
         self.cancel_timer.setVisible(False)
         self.cancel_timer.triggered.connect(lambda: callback(HotkeyAction.CANCEL_KEY_TIMER))
 
-        self.history_action = self.menu.addAction("Визуализировать историю (Ctrl+Alt+A)")
-        self.history_action.triggered.connect(lambda: callback(HotkeyAction.ACTIVITY_HISTORY))
-
         self.visibility = self.menu.addAction("Показать / скрыть оверлей")
         self.visibility.triggered.connect(lambda: callback(HotkeyAction.OVERLAY_VISIBILITY))
 
@@ -159,10 +156,6 @@ class ApplicationTray(QObject):
 
     def set_scenario_visible(self, visible: bool) -> None:
         self.scenario.setChecked(visible)
-
-    def set_history_replay(self, active: bool) -> None:
-        text = "Остановить просмотр истории" if active else "Визуализировать историю"
-        self.history_action.setText(f"{text} (Ctrl+Alt+A)")
 
     def show(self) -> None:
         self.tray.show()
