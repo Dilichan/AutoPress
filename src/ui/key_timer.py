@@ -25,6 +25,7 @@ class TimerDialog(QDialog):
     def __init__(self, settings: KeyTimerSettings) -> None:
         super().__init__()
         self.setWindowTitle("AutoPress — Таймер")
+        self.setStyleSheet("QDialog { background: #171b22; } QLabel, QCheckBox { color: #e5e7eb; }")
         layout = QFormLayout(self)
         self.mode = QComboBox()
         self.mode.addItems(["Часы и минуты", "Секунды"])

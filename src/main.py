@@ -26,6 +26,8 @@ from src.core.runtime import (
 )
 from src.core.state import AppState
 from src.storage.settings import AppSettings, KeyTimerSettings, SettingsStorage
+from src.ui.activity_replay import ActivityReplay
+from src.ui.activity_service import ActivityService
 from src.ui.desktop_events import DesktopEvents
 from src.ui.installation_controller import InstallationController
 from src.ui.key_timer import KeyTimerController
@@ -305,6 +307,23 @@ def main() -> int:
     )
 
     settings_dialog: SettingsDialog | None = None
+    activity_dialog: ActivityReplay | None = None
+
+    def open_activity() -> None:
+        nonlocal activity_dialog
+        if activity_dialog is None:
+            dialog = ActivityReplay(history, settings_dialog)
+
+            def finish() -> None:
+                nonlocal activity_dialog
+                activity_dialog = None
+                dialog.deleteLater()
+
+            dialog.finished.connect(finish)
+            activity_dialog = dialog
+        activity_dialog.show()
+        activity_dialog.raise_()
+        activity_dialog.activateWindow()
 
     def open_settings() -> None:
         nonlocal settings_dialog, return_to_settings
@@ -316,6 +335,7 @@ def main() -> int:
             return
 
         dialog = SettingsDialog(settings)
+        dialog.activity_requested.connect(open_activity)
         if packaged:
             dialog.set_installation_state(
                 installed=protected_installation,
@@ -399,6 +419,8 @@ def main() -> int:
             settings.scenario_visible = updated.scenario_visible
             settings.auto_check_updates = updated.auto_check_updates
             settings.fps_monitor_enabled = updated.fps_monitor_enabled
+            settings.activity = updated.activity
+            history.configure(settings.activity)
             refresh_desktop()
 
             overlay.setWindowOpacity(settings.overlay.opacity)
@@ -529,6 +551,10 @@ def main() -> int:
                 key_timer.open()
                 return
 
+            if action == HotkeyAction.ACTIVITY_HISTORY and controller.state == AppState.IDLE:
+                open_activity()
+                return
+
             if action == HotkeyAction.SCENARIO_VISIBILITY:
                 if controller.state not in (
                     AppState.IDLE,
@@ -614,6 +640,8 @@ def main() -> int:
     )
     desktop = DesktopContext()
     fps = FpsMonitor()
+    history = ActivityService(root / "activity" / "history.sqlite3", controller.hooks, desktop)
+    history.configure(settings.activity)
     desktop.refresh()
     locked = False
 
@@ -629,6 +657,11 @@ def main() -> int:
     )
 
     def show_countdown(value: str) -> None:
+        if bool(value) != bool(overlay.timer_label.text()):
+            if value:
+                emergency.start()
+            elif controller.state == AppState.IDLE:
+                emergency.stop()
         overlay.timer_label.setText(f"Таймер  {value} · F12 / Ctrl+Alt+Esc" if value else "")
         overlay.timer_label.setVisible(bool(value))
         tray.cancel_timer.setVisible(bool(value))
@@ -640,6 +673,7 @@ def main() -> int:
         locked = blocked
         key_timer.cancel()
         desktop.reset()
+        history.suspend()
 
     desktop_events = DesktopEvents(int(overlay.winId()), desktop_changed)
     app.installNativeEventFilter(desktop_events)
@@ -649,6 +683,13 @@ def main() -> int:
         target = desktop.last_external if desktop.own_window else desktop.current
         fps.configure(settings.fps_monitor_enabled and not locked, target)
         overlay.set_fps(fps.label)
+        history.tick(not locked and (not settings.activity.enabled or desktop.interactive()))
+        if settings.activity.enabled:
+            overlay.activity_label.setText(f"История · {history.status}")
+            tray.history_action.setText(f"История активности · {history.status}")
+        else:
+            tray.history_action.setText("История активности (Ctrl+Alt+A)")
+        overlay.activity_label.setVisible(settings.activity.enabled)
 
     desktop_timer = QTimer()
     desktop_timer.setInterval(200)
@@ -795,15 +836,20 @@ def main() -> int:
         shutting_down = True
         return_to_settings = False
         logger.info("Application shutdown")
+        controller.request_playback_cancel()
         key_timer.cancel()
         desktop_timer.stop()
         fps.close()
+        if activity_dialog is not None:
+            activity_dialog.close()
+        try:
+            history.close()
+        except Exception:
+            logger.error("Activity history did not finish shutting down")
         app.removeNativeEventFilter(desktop_events)
         desktop_events.close()
         timer.stop()
         update_timer.stop()
-
-        controller.request_playback_cancel()
 
         try:
             controller.emergency_stop()

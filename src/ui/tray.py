@@ -89,6 +89,9 @@ class ApplicationTray(QObject):
         self.cancel_timer.setVisible(False)
         self.cancel_timer.triggered.connect(lambda: callback(HotkeyAction.CANCEL_KEY_TIMER))
 
+        self.history_action = self.menu.addAction("История активности (Ctrl+Alt+A)")
+        self.history_action.triggered.connect(lambda: callback(HotkeyAction.ACTIVITY_HISTORY))
+
         self.visibility = self.menu.addAction("Показать / скрыть оверлей")
         self.visibility.triggered.connect(lambda: callback(HotkeyAction.OVERLAY_VISIBILITY))
 

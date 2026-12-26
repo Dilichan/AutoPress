@@ -6,13 +6,15 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QGroupBox,
     QLabel,
+    QLineEdit,
     QMessageBox,
     QPushButton,
+    QSpinBox,
     QVBoxLayout,
 )
 
 from src.core.hotkeys import HotkeyAction
-from src.storage.settings import AppSettings
+from src.storage.settings import ActivitySettings, AppSettings
 from src.ui.value_slider import ValueSlider
 from src.version import APP_VERSION
 
@@ -22,6 +24,7 @@ class SettingsDialog(QDialog):
     position_reset = Signal()
     autostart_changed = Signal(bool)
     offer_installation_changed = Signal(bool)
+    activity_requested = Signal()
 
     def __init__(self, settings: AppSettings) -> None:
         super().__init__()
@@ -195,6 +198,26 @@ class SettingsDialog(QDialog):
         self.fps_monitor.setChecked(settings.fps_monitor_enabled)
         layout.addWidget(self.fps_monitor)
 
+        activity = QGroupBox("История активности")
+        activity_layout = QFormLayout(activity)
+        self.activity_enabled = QCheckBox("Собирать локальную историю")
+        self.activity_enabled.setChecked(settings.activity.enabled)
+        self.activity_pause = QCheckBox("Приостановить запись")
+        self.activity_pause.setChecked(settings.activity.paused)
+        self.activity_days = QSpinBox()
+        self.activity_days.setRange(1, 90)
+        self.activity_days.setValue(settings.activity.retention_days)
+        self.activity_excluded = QLineEdit(", ".join(settings.activity.exclusions))
+        self.activity_excluded.setPlaceholderText("Например: browser.exe, messenger.exe")
+        activity_status = QPushButton("Открыть историю и управление данными")
+        activity_status.clicked.connect(self.activity_requested.emit)
+        activity_layout.addRow(self.activity_enabled)
+        activity_layout.addRow(self.activity_pause)
+        activity_layout.addRow("Срок хранения, дней", self.activity_days)
+        activity_layout.addRow("Исключённые EXE", self.activity_excluded)
+        activity_layout.addRow(activity_status)
+        layout.addWidget(activity)
+
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok
             | QDialogButtonBox.StandardButton.Reset
@@ -222,8 +245,12 @@ class SettingsDialog(QDialog):
             self.scenario,
             self.auto_update,
             self.fps_monitor,
+            self.activity_enabled,
+            self.activity_pause,
         ):
             checkbox.toggled.connect(self.notify_changed)
+        self.activity_days.valueChanged.connect(self.notify_changed)
+        self.activity_excluded.editingFinished.connect(self.notify_changed)
 
     def set_installation_state(
         self, *, installed: bool, can_install: bool, can_remove: bool, offer_on_startup: bool,
@@ -317,5 +344,12 @@ class SettingsDialog(QDialog):
         updated.scenario_visible = self.scenario.isChecked()
         updated.auto_check_updates = self.auto_update.isChecked()
         updated.fps_monitor_enabled = self.fps_monitor.isChecked()
+        updated.activity = ActivitySettings(
+            enabled=self.activity_enabled.isChecked(), paused=self.activity_pause.isChecked(),
+            retention_days=self.activity_days.value(), exclusions=[
+                name.strip().casefold() for name in self.activity_excluded.text().split(",")
+                if name.strip()
+            ][:100],
+        )
 
         return updated

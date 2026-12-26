@@ -46,7 +46,7 @@
 
 ## Git
 - Main branch: main.
-- Develop 0.5.1 on `release/0.5.1`. Merge, tag and release only with separate approval.
+- Develop 0.6.0 on `feature/0.6.0`. Merge, tag and release only with separate approval.
 - Use descriptive commits.
 - Never commit recordings or local settings.
 
@@ -98,7 +98,8 @@
 - Provide Ctrl+Alt+Esc as a registered fallback shortcut.
 - Keep emergency cancellation independent of overlay visibility.
 - Release all simulated keys and mouse buttons after cancellation.
-- Do not capture keyboard input outside explicitly activated recording sessions.
+- Decode keyboard events only during explicit macro recording. Opt-in activity history may
+  count physical presses without capturing key identities, text, or sequences.
 - Emergency monitoring must not store keyboard events.
 
 ## Scenario visualization
