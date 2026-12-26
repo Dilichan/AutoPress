@@ -1,6 +1,8 @@
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable
 from concurrent.futures import Future
 from datetime import datetime
+from itertools import groupby
 from time import monotonic
 
 from PySide6.QtCore import QObject, QPointF, QRect, QRectF, Qt, QTimer
@@ -8,7 +10,13 @@ from PySide6.QtGui import QColor, QPainter, QPaintEvent, QPen, QRegion, QScreen
 from PySide6.QtWidgets import QApplication, QWidget
 
 from src.backends.monitors import enumerate_monitors
-from src.core.activity_replay import ActivityClip, DesktopPoint, ReplayFrame
+from src.core.activity_replay import (
+    ACTION_DISPLAY_SECONDS,
+    REPLAY_SPEED,
+    ActivityClip,
+    DesktopPoint,
+    ReplayFrame,
+)
 from src.core.monitor_geometry import MonitorGeometry
 from src.ui.activity_service import ActivityService
 from src.ui.monitor_adapter import match_monitor
@@ -16,6 +24,25 @@ from src.ui.monitor_adapter import match_monitor
 TRACE = QColor("#93c5fd")
 CLICK = QColor("#4ade80")
 SCROLL = QColor("#fbbf24")
+CLICK_NAMES = {"left": "ЛКМ", "right": "ПКМ", "middle": "СКМ", "x1": "X1", "x2": "X2"}
+
+
+def action_caption(frame: ReplayFrame) -> str:
+    parts = []
+    for label, clicks in groupby(frame.clicks, key=lambda click: click[1]):
+        name = CLICK_NAMES.get(label, "Клик")
+        count = sum(1 for _ in clicks)
+        parts.append(f"{name} ×{count}" if count > 1 else name)
+    if frame.scroll is not None:
+        direction = ""
+        if frame.scroll_axis == "vertical":
+            direction = " ↑" if frame.scroll_amount > 0 else " ↓"
+        elif frame.scroll_axis == "horizontal":
+            direction = " →" if frame.scroll_amount > 0 else " ←"
+        parts.append(f"Прокрутка{direction}")
+    if frame.keys:
+        parts.append(f"Клавиатура ×{frame.keys}")
+    return "  ·  ".join(parts) or "Движение мыши"
 
 
 class ActivityOverlay(QWidget):
@@ -30,6 +57,7 @@ class ActivityOverlay(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self._frames: tuple[ReplayFrame, ...] = ()
+        self._ages: tuple[float, ...] = ()
         self._fraction = self._progress = 0.0
         self._dirty = QRegion()
 
@@ -40,13 +68,15 @@ class ActivityOverlay(QWidget):
         return QPointF(*point) if point is not None else None
 
     def badge_rect(self) -> QRect:
-        width = min(350, max(1, self.width() - 24))
-        return QRect((self.width() - width) // 2, max(6, self.height() - 112), width, 61)
+        width = min(490, max(1, self.width() - 24))
+        return QRect((self.width() - width) // 2, max(6, self.height() - 162), width, 124)
 
     def set_frame(
         self, frames: tuple[ReplayFrame, ...], fraction: float, progress: float,
+        ages: tuple[float, ...],
     ) -> None:
         self._frames, self._fraction, self._progress = frames, fraction, progress
+        self._ages = ages
         region = QRegion()
         if self.monitor.primary:
             region |= QRegion(self.badge_rect().adjusted(-3, -3, 3, 3))
@@ -55,7 +85,7 @@ class ActivityOverlay(QWidget):
             if (point := self.point(position)) is not None
         ]
         for frame in frames:
-            for position in (frame.click, frame.scroll):
+            for position in (*(position for position, _ in frame.clicks), frame.scroll):
                 point = self.point(position)
                 if point is not None:
                     effect = QRectF(point.x() - 35, point.y() - 35, 70, 70).toAlignedRect()
@@ -85,7 +115,7 @@ class ActivityOverlay(QWidget):
                     cursor = start + (cursor - start) * self._fraction
                 fade = (index + 1) / count
                 if cursor is not None:
-                    contiguous = frame.recorded_ms - previous_time <= 2500
+                    contiguous = frame.recorded_ms - previous_time <= 1500
                     line_start = previous if previous is not None and contiguous else start
                     if line_start is not None:
                         self.stroke(painter, line_start, cursor, fade)
@@ -98,9 +128,13 @@ class ActivityOverlay(QWidget):
                         painter.setBrush(Qt.BrushStyle.NoBrush)
                 elif frame.cursor is not None:
                     previous = None
-                age = (count - index - 1 + self._fraction) / count
-                self.effect(painter, self.point(frame.click), CLICK, age)
-                self.effect(painter, self.point(frame.scroll), SCROLL, age, frame.scroll_amount)
+                age = self._ages[index]
+                for position, _ in frame.clicks:
+                    self.effect(painter, self.point(position), CLICK, age)
+                self.effect(
+                    painter, self.point(frame.scroll), SCROLL, age,
+                    frame.scroll_amount, frame.scroll_axis,
+                )
             if self.monitor.primary:
                 self.paint_badge(painter)
 
@@ -121,6 +155,7 @@ class ActivityOverlay(QWidget):
     @staticmethod
     def effect(
         painter: QPainter, point: QPointF | None, ink: QColor, age: float, amount: int = 0,
+        axis: str = "",
     ) -> None:
         if point is None or age >= 1:
             return
@@ -129,12 +164,14 @@ class ActivityOverlay(QWidget):
         painter.setPen(QPen(color, 2))
         radius = 8 + 16 * age
         painter.drawEllipse(point, radius, radius)
-        if amount:
-            sign = -1 if amount > 0 else 1
-            tip = point + QPointF(0, sign * radius)
+        if amount and axis in ("horizontal", "vertical"):
+            sign = 1 if amount > 0 else -1
+            direction = QPointF(sign, 0) if axis == "horizontal" else QPointF(0, -sign)
+            cross = QPointF(direction.y(), direction.x()) * 5
+            tip = point + direction * radius
             painter.drawLine(point, tip)
-            painter.drawLine(tip, tip + QPointF(-5, -sign * 6))
-            painter.drawLine(tip, tip + QPointF(5, -sign * 6))
+            painter.drawLine(tip, tip - direction * 6 + cross)
+            painter.drawLine(tip, tip - direction * 6 - cross)
 
     def paint_badge(self, painter: QPainter) -> None:
         box = self.badge_rect()
@@ -142,14 +179,39 @@ class ActivityOverlay(QWidget):
         painter.setBrush(QColor(17, 24, 38, 230))
         painter.drawRoundedRect(box, 11, 11)
         latest = self._frames[-1] if self._frames else None
-        time = datetime.fromtimestamp(latest.recorded_ms / 1000).strftime("%H:%M") if latest else ""
         align = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-        painter.setPen(QColor("#e5edff"))
-        caption = f"История за 24 часа   ·   {time}" if time else "История за 24 часа"
-        painter.drawText(box.adjusted(12, 4, -12, -34), align, caption)
+        content_width = max(0, box.width() - 24)
+        if latest is not None:
+            recorded = datetime.fromtimestamp(latest.recorded_ms / 1000).strftime("%d.%m %H:%M:%S")
+            caption = f"{recorded}  ·  {latest.application}" if latest.application else recorded
+            elide = Qt.TextElideMode.ElideRight
+            painter.setPen(QColor("#afbdd5"))
+            painter.drawText(
+                QRect(box.x() + 12, box.y() + 6, content_width, 20), align,
+                painter.fontMetrics().elidedText(caption, elide, content_width),
+            )
+            painter.save()
+            font = painter.font()
+            font.setPointSizeF(max(11.0, font.pointSizeF()))
+            font.setBold(True)
+            painter.setFont(font)
+            painter.setPen(QColor("#e5edff"))
+            actions = [
+                frame for frame in self._frames
+                if frame.clicks or frame.scroll is not None or frame.keys
+            ][-3:]
+            for index, frame in enumerate(actions or [latest]):
+                recorded = datetime.fromtimestamp(frame.recorded_ms / 1000).strftime("%H:%M:%S")
+                description = f"{recorded}  ·  {action_caption(frame)}"
+                painter.drawText(
+                    QRect(box.x() + 12, box.y() + 28 + index * 21, content_width, 22), align,
+                    painter.fontMetrics().elidedText(description, elide, content_width),
+                )
+            painter.restore()
         painter.setPen(QColor("#afbdd5"))
         painter.drawText(
-            box.adjusted(12, 26, -12, -13), align, "Ctrl+Alt+A — остановить",
+            QRect(box.x() + 12, box.y() + 91, content_width, 20), align,
+            "Ctrl+Alt+A — остановить",
         )
         bar = QRectF(box.x() + 12, box.bottom() - 8, max(0, box.width() - 24), 3)
         painter.fillRect(bar, QColor("#344259"))
@@ -185,8 +247,12 @@ class ActivityReplay(QObject):
         if self.active:
             self.stop()
         else:
-            self._load = self.service.recent_replay()
-            self._timer.start()
+            self.start()
+
+    def start(self, start_ms: int | None = None) -> None:
+        self.stop()
+        self._load = self.service.recent_replay(start_ms)
+        self._timer.start()
 
     def tick(self) -> None:
         if self._load is not None:
@@ -203,7 +269,7 @@ class ActivityReplay(QObject):
             self._load = None
             if not loaded.frames:
                 self.stop()
-                self.notify("История активности", "За последние 24 часа нет записанных действий.")
+                self.notify("История активности", "На выбранном отрезке нет записанных действий.")
                 return
             self._clip = loaded
             self._started = monotonic()
@@ -215,13 +281,16 @@ class ActivityReplay(QObject):
         if elapsed >= clip.seconds:
             self.stop()
             return
-        progress = min(1.0, elapsed / (clip.seconds - 0.4))
-        position = min(progress * len(clip.frames), len(clip.frames) - 0.001)
-        index = int(position)
-        tail = max(1, min(24, round(0.65 * len(clip.frames) / clip.seconds)))
-        frames = clip.frames[max(0, index - tail + 1):index + 1]
+        index = bisect_right(clip.starts, elapsed) - 1
+        start = clip.starts[index]
+        next_start = clip.starts[index + 1] if index + 1 < len(clip.starts) else clip.seconds
+        motion_seconds = min(next_start - start, 1.0 / REPLAY_SPEED)
+        fraction = min(1.0, (elapsed - start) / motion_seconds)
+        first = bisect_left(clip.starts, elapsed - ACTION_DISPLAY_SECONDS)
+        frames = clip.frames[first:index + 1]
+        ages = tuple((elapsed - at) / ACTION_DISPLAY_SECONDS for at in clip.starts[first:index + 1])
         for window in self._windows:
-            window.set_frame(frames, position - index, progress)
+            window.set_frame(frames, fraction, elapsed / clip.seconds, ages)
 
     def screen_added(self, screen: QScreen) -> None:
         screen.geometryChanged.connect(self.refresh_screens)

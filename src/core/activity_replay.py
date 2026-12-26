@@ -2,11 +2,13 @@ import json
 from collections.abc import Iterable
 from dataclasses import dataclass
 from itertools import groupby
-from math import ceil
 
-from src.core.activity import CLICK, KEYS, MONITORS, SCROLL
+from src.core.activity import ACTIVE, CLICK, FOCUS, KEYS, MONITORS, SCROLL
 from src.core.monitor_geometry import MonitorGeometry
 from src.core.screen_bounds import ScreenBounds
+
+REPLAY_SPEED = 1.25
+ACTION_DISPLAY_SECONDS = 2.4
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,15 +45,18 @@ class ReplayFrame:
     recorded_ms: int
     start: DesktopPoint | None
     cursor: DesktopPoint | None
-    click: DesktopPoint | None
+    clicks: tuple[tuple[DesktopPoint, str], ...]
     scroll: DesktopPoint | None
     scroll_amount: int
     keys: int
+    scroll_axis: str
+    application: str
 
 
 @dataclass(frozen=True, slots=True)
 class ActivityClip:
     frames: tuple[ReplayFrame, ...]
+    starts: tuple[float, ...]
     seconds: float
 
 
@@ -70,18 +75,31 @@ def monitor_bounds(label: str) -> tuple[ScreenBounds, ...]:
 
 
 def prepare_activity_clip(events: Iterable[HistoryEvent]) -> ActivityClip:
-    """Keep representative movement and effects per active second, skipping empty intervals."""
+    """Pace occupied seconds without making the user watch idle intervals."""
     monitors: tuple[ScreenBounds, ...] = ()
     samples: list[ReplayFrame] = []
-    for _, group in groupby(events, key=lambda event: event.recorded_ms // 1000):
-        start = cursor = click = scroll = None
+    application = ""
+
+    def group_key(event: HistoryEvent) -> tuple[int, str]:
+        nonlocal application
+        if event.kind in (ACTIVE, FOCUS):
+            application = event.label
+        return event.recorded_ms // 1000, application
+
+    for (_, app), group in groupby(events, key=group_key):
+        start = cursor = scroll = None
+        clicks: list[tuple[DesktopPoint, str]] = []
         scroll_amount = keys = 0
+        scroll_axis = ""
         recorded_ms = 0
         for event in group:
             if event.kind == MONITORS:
                 monitors = monitor_bounds(event.label)
                 continue
-            recorded_ms = event.recorded_ms
+            if event.kind in (ACTIVE, FOCUS):
+                continue
+            if cursor is None and not keys:
+                recorded_ms = event.recorded_ms
             if event.kind == KEYS:
                 keys += event.amount
                 continue
@@ -91,40 +109,26 @@ def prepare_activity_clip(events: Iterable[HistoryEvent]) -> ActivityClip:
             cursor = DesktopPoint(event.x, event.y, monitor)
             start = start or cursor
             if event.kind == CLICK:
-                click = cursor
+                clicks.append((cursor, event.label))
             elif event.kind == SCROLL:
                 scroll = cursor
                 scroll_amount = event.amount
+                scroll_axis = event.label
         if cursor is not None or keys:
             samples.append(ReplayFrame(
-                recorded_ms, start, cursor, click, scroll, scroll_amount, keys,
+                recorded_ms, start, cursor, tuple(clicks), scroll, scroll_amount, keys,
+                scroll_axis, app,
             ))
 
     if not samples:
-        return ActivityClip((), 0)
+        return ActivityClip((), (), 0)
 
-    # More recorded activity gets a longer preview, up to 45 seconds.
-    seconds = min(45.0, max(4.0, len(samples) / 90.0))
-    size = len(samples)
-    count = min(size, ceil(seconds * 30))
-    frames = tuple(
-        merge_replay_frames(samples[index * size // count:(index + 1) * size // count])
-        for index in range(count)
-    )
-    return ActivityClip(frames, seconds)
-
-
-def merge_replay_frames(frames: list[ReplayFrame]) -> ReplayFrame:
-    if len(frames) == 1:
-        return frames[0]
-    motion = next((frame for frame in reversed(frames) if frame.cursor is not None), None)
-    last_scroll = next((frame for frame in reversed(frames) if frame.scroll is not None), None)
-    return ReplayFrame(
-        frames[-1].recorded_ms,
-        motion.start if motion else None,
-        motion.cursor if motion else None,
-        next((frame.click for frame in reversed(frames) if frame.click is not None), None),
-        last_scroll.scroll if last_scroll else None,
-        last_scroll.scroll_amount if last_scroll else 0,
-        sum(frame.keys for frame in frames),
-    )
+    starts: list[float] = []
+    elapsed = 0.0
+    previous = samples[0].recorded_ms
+    for frame in samples:
+        recorded_gap = (frame.recorded_ms - previous) / 1000
+        elapsed += min(recorded_gap, 1.0) / REPLAY_SPEED
+        starts.append(elapsed)
+        previous = frame.recorded_ms
+    return ActivityClip(tuple(samples), tuple(starts), elapsed + ACTION_DISPLAY_SECONDS)

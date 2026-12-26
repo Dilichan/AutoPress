@@ -10,7 +10,9 @@ from threading import Thread
 from typing import TypeVar
 
 from src.core.activity import (
+    ACTIVE,
     CLICK,
+    FOCUS,
     HISTORY_WINDOW_MS,
     KEYS,
     MONITORS,
@@ -141,31 +143,47 @@ class ActivityStore:
         return self.request(delete)
 
     def recent_replay(
-        self, end: int, pending: tuple[ActivityRow, ...] = (),
+        self, end: int, pending: tuple[ActivityRow, ...] = (), *, start_ms: int | None = None,
     ) -> Future[ActivityClip]:
-        cutoff = end - HISTORY_WINDOW_MS
-        kinds = (MOVE, CLICK, SCROLL, KEYS, MONITORS)
+        oldest = end - HISTORY_WINDOW_MS
+        cutoff = oldest if start_ms is None else max(oldest, start_ms)
+        context_kinds = (MONITORS, ACTIVE, FOCUS)
+        kinds = (MOVE, CLICK, SCROLL, KEYS, *context_kinds)
+
+        def event_order(event: HistoryEvent) -> tuple[int, bool]:
+            return event.recorded_ms, event.kind not in context_kinds
 
         def read(db: sqlite3.Connection) -> ActivityClip:
             baseline = db.execute(
-                "SELECT label FROM activity_v1 WHERE kind=? AND recorded_ms < ? "
+                "SELECT recorded_ms, label FROM activity_v1 WHERE kind=? AND recorded_ms < ? "
                 "ORDER BY recorded_ms DESC, rowid DESC LIMIT 1", (MONITORS, cutoff),
             ).fetchone()
             cursor = db.execute(
                 "SELECT recorded_ms, kind, x, y, amount, label FROM activity_v1 "
-                "WHERE recorded_ms >= ? AND recorded_ms <= ? AND kind IN (?,?,?,?,?) "
-                "ORDER BY recorded_ms, rowid", (cutoff, end, *kinds),
+                "WHERE recorded_ms >= ? AND recorded_ms <= ? AND kind IN (?,?,?,?,?,?,?) "
+                "ORDER BY recorded_ms, CASE WHEN kind IN (?,?,?) THEN 0 ELSE 1 END, rowid",
+                (cutoff, end, *kinds, *context_kinds),
             )
             queued = [
                 HistoryEvent(row.recorded_ms, row.kind, row.x, row.y, row.amount, row.label)
                 for row in pending if row.kind in kinds and row.recorded_ms is not None
-                and cutoff <= row.recorded_ms <= end
+                and oldest <= row.recorded_ms <= end
+                and (row.recorded_ms >= cutoff or row.kind in context_kinds)
             ]
             if baseline:
-                queued.append(HistoryEvent(cutoff - 1, MONITORS, label=baseline[0]))
-            queued.sort(key=lambda event: event.recorded_ms)
+                queued.append(HistoryEvent(baseline[0], MONITORS, label=baseline[1]))
+            if cutoff > oldest:
+                app = db.execute(
+                    "SELECT recorded_ms, kind, label FROM activity_v1 "
+                    "WHERE kind IN (?,?) AND recorded_ms >= ? AND recorded_ms < ? "
+                    "ORDER BY recorded_ms DESC, rowid DESC LIMIT 1",
+                    (ACTIVE, FOCUS, oldest, cutoff),
+                ).fetchone()
+                if app:
+                    queued.append(HistoryEvent(app[0], app[1], label=app[2]))
+            queued.sort(key=event_order)
             return prepare_activity_clip(merge(
-                (HistoryEvent(*row) for row in cursor), queued, key=lambda event: event.recorded_ms,
+                (HistoryEvent(*row) for row in cursor), queued, key=event_order,
             ))
 
         return self.request(read)

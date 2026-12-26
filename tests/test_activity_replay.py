@@ -1,18 +1,19 @@
 from datetime import datetime
 from unittest.mock import Mock
 
+import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage, QPainter
 
 from src.backends.desktop_context import DesktopContext
 from src.backends.hook_worker import HookWorker
-from src.core.activity import CLICK, MOVE, ActivityRow, epoch_millis
-from src.core.activity_replay import DesktopPoint, HistoryEvent, prepare_activity_clip
+from src.core.activity import CLICK, FOCUS, KEYS, MOVE, SCROLL, ActivityRow, epoch_millis
+from src.core.activity_replay import REPLAY_SPEED, DesktopPoint, HistoryEvent, prepare_activity_clip
 from src.core.monitor_geometry import MonitorGeometry
 from src.core.recorder import MacroRecorder
 from src.core.screen_bounds import ScreenBounds
 from src.storage.settings import AppSettings
-from src.ui.activity_replay import ActivityOverlay, ActivityReplay
+from src.ui.activity_replay import ActivityOverlay, ActivityReplay, action_caption
 from src.ui.activity_service import ActivityService
 from src.ui.settings_dialog import SettingsDialog
 
@@ -24,7 +25,7 @@ def test_activity_replay_draws_at_desktop_coordinates_without_grabbing_focus(qtb
     view.resize(monitor.logical_width, monitor.logical_height)
     frames = prepare_activity_clip([HistoryEvent(100, MOVE, -1100, 50),
                                     HistoryEvent(200, CLICK, -1000, 50)]).frames
-    view.set_frame(frames, 1, 0.5)
+    view.set_frame(frames, 1, 0.5, (0.5,))
     assert view.windowFlags() & Qt.WindowType.WindowTransparentForInput
     assert view.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus
     image = QImage(view.size(), QImage.Format.Format_ARGB32)
@@ -43,11 +44,33 @@ def test_activity_coordinates_scale_only_on_the_matching_monitor():
 def test_activity_replay_compresses_duration_and_skips_idle_gaps():
     early, late = (HistoryEvent(100, MOVE), HistoryEvent(3_600_000, CLICK))
     sparse = prepare_activity_clip((early, late))
-    assert sparse.seconds == 4
+    assert sparse.seconds == pytest.approx(3.2)
+    assert sparse.starts == pytest.approx((0.0, 0.8))
     assert [frame.recorded_ms for frame in sparse.frames] == [100, 3_600_000]
     busy = prepare_activity_clip(HistoryEvent(index * 1000, MOVE) for index in range(5000))
-    assert busy.seconds == 45 and len(busy.frames) == 30 * 45
+    assert len(busy.frames) == 5000
+    assert busy.starts[-1] == pytest.approx(4999 / REPLAY_SPEED)
+    assert busy.starts[10] == pytest.approx(10 / REPLAY_SPEED)
     assert busy.frames[-1].recorded_ms == 4_999_000
+
+
+def test_action_batches_keep_fixed_speed_and_describe_recorded_buttons():
+    clip = prepare_activity_clip([
+        HistoryEvent(0, FOCUS, label="editor.exe"),
+        HistoryEvent(100, CLICK, 10, 20, 1, "right"),
+        HistoryEvent(200, CLICK, 30, 40, 1, "left"),
+        HistoryEvent(230, CLICK, 30, 40, 1, "left"),
+        HistoryEvent(300, SCROLL, 50, 60, -120, "horizontal"),
+        HistoryEvent(400, KEYS, amount=3),
+        HistoryEvent(600, FOCUS, label="terminal.exe"),
+        HistoryEvent(700, CLICK, 50, 60, 1),
+        HistoryEvent(800, FOCUS, label="idle.exe"),
+    ])
+    assert clip.starts == pytest.approx((0.0, 0.6 / REPLAY_SPEED))
+    assert [frame.application for frame in clip.frames] == ["editor.exe", "terminal.exe"]
+    assert action_caption(clip.frames[0]) == "ПКМ  ·  ЛКМ ×2  ·  Прокрутка ←  ·  Клавиатура ×3"
+    assert action_caption(clip.frames[1]) == "Клик"
+    assert [point.x for point, _ in clip.frames[0].clicks] == [10, 30, 30]
 
 
 def test_history_button_requests_desktop_replay_and_keeps_privacy_settings(qtbot):
@@ -56,6 +79,10 @@ def test_history_button_requests_desktop_replay_and_keeps_privacy_settings(qtbot
     dialog = SettingsDialog(settings)
     qtbot.addWidget(dialog)
     assert dialog.activity_replay.text() == "Визуализировать историю"
+    earliest = dialog.history_start_ms()
+    dialog.activity_timeline.setValue(90)
+    assert dialog.history_start_ms() - earliest == 90 * 60_000
+    assert "Начало просмотра" in dialog.activity_start_label.text()
     assert not dialog.activity_excluded.isVisible()
     dialog.activity_replay.click()
     assert dialog.visualize_history

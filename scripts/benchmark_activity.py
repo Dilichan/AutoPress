@@ -53,7 +53,8 @@ def main() -> None:
             query = perf_counter()
             replay = store.recent_replay(start_ms + duration * 1000).result(30)
             assert sum(frame.keys for frame in replay.frames) == duration // 4 * 3
-            assert replay.seconds == 45 and len(replay.frames) == 1350
+            assert sum(len(frame.clicks) for frame in replay.frames) == duration // 4
+            assert len(replay.frames) == duration and replay.seconds < duration
             query_seconds = perf_counter() - query
             memory = win32process.GetProcessMemoryInfo(process)["WorkingSetSize"]
             peak_memory = max(peak_memory, memory)

@@ -35,10 +35,13 @@ class ActivityCapture:
         self._last_input = -float("inf")
         self._last_move = -float("inf")
         self._keys = 0
-        self._pending: list[tuple[float, int, int, int, int]] = []
+        self._pending: list[tuple[float, int, int, int, int, str]] = []
         self._previous: tuple[datetime, float] | None = None
 
-    def input(self, window: int, kind: int, x: int = 0, y: int = 0, amount: int = 0) -> None:
+    def input(
+        self, window: int, kind: int, x: int = 0, y: int = 0,
+        amount: int = 0, label: str = "",
+    ) -> None:
         now = monotonic()
         with self._lock:
             if self._focus is None or window != self._focus.window:
@@ -51,7 +54,7 @@ class ActivityCapture:
                     if now - self._last_move < 0.05:
                         return
                     self._last_move = now
-                self._pending.append((now, kind, x, y, amount))
+                self._pending.append((now, kind, x, y, amount, label))
 
     def sample(
         self,
@@ -91,10 +94,10 @@ class ActivityCapture:
         day = past.date().isoformat()
         recorded_at = epoch_millis(past)
         rows = []
-        for step, kind, x, y, amount in data:
+        for step, kind, x, y, amount, label in data:
             offset = max(0, int((step - then) * 1000))
             rows.append(ActivityRow(
-                day, min(HISTORY_WINDOW_MS - 1, moment + offset), kind, x, y, amount,
+                day, min(HISTORY_WINDOW_MS - 1, moment + offset), kind, x, y, amount, label,
                 recorded_ms=recorded_at + offset,
             ))
         if keys:

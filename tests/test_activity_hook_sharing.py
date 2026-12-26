@@ -7,7 +7,7 @@ from src.backends.desktop_context import Foreground
 from src.backends.hook_worker import HookWorker
 from src.backends.monitors import NativeMonitor
 from src.core import activity
-from src.core.activity import CLICK, KEYS, ActivityCapture
+from src.core.activity import CLICK, KEYS, SCROLL, ActivityCapture
 from src.core.recorder import MacroRecorder
 
 
@@ -50,12 +50,17 @@ def test_macro_and_activity_record_together_on_one_hook(monkeypatch):
         hooks.set_activity(capture)
         hooks.stop_recording()
         hooks._keyboard_callback(api.HC_ACTION, api.WM_KEYDOWN, ctypes.addressof(key))
+        hooks._mouse_callback(api.HC_ACTION, api.WM_RBUTTONDOWN, ctypes.addressof(mouse))
+        mouse.mouseData = (-120 & 0xFFFF) << 16
+        hooks._mouse_callback(api.HC_ACTION, api.WM_MOUSEHWHEEL, ctypes.addressof(mouse))
 
     macro = recorder.stop()
     assert [event.type for event in macro.events] == ["keyboard", "mouse_button", "keyboard"]
     rows = capture.sample(focus, now + timedelta(milliseconds=200), 1.2)
-    assert [(row.kind, row.amount) for row in rows if row.kind in (KEYS, CLICK)] == [
-        (CLICK, 1), (KEYS, 2),
+    observed = [(row.kind, row.amount, row.label) for row in rows
+                if row.kind in (KEYS, CLICK, SCROLL)]
+    assert observed == [
+        (CLICK, 1, "left"), (CLICK, 1, "right"), (SCROLL, -120, "horizontal"), (KEYS, 2, ""),
     ]
     assert hooks.activity is capture and hooks.is_running
     start.assert_called_once_with(wait=False)

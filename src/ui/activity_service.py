@@ -120,9 +120,11 @@ class ActivityService:
                 self._error_status = "Перехват Windows недоступен"
         self.flush()
 
-    def recent_replay(self) -> Future[ActivityClip]:
+    def recent_replay(self, start_ms: int | None = None) -> Future[ActivityClip]:
         self.flush()
-        return self.store.recent_replay(epoch_millis(datetime.now()), tuple(self._rows))
+        return self.store.recent_replay(
+            epoch_millis(datetime.now()), tuple(self._rows), start_ms=start_ms,
+        )
 
     def close(self) -> None:
         self.suspend()

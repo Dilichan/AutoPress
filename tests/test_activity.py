@@ -62,7 +62,8 @@ def test_recent_history_crosses_midnight_and_expiry_uses_24_hours(tmp_path):
     store.append([
         ActivityRow(first, 4, MONITORS, label="[[-1600,0,1600,900]]", recorded_ms=cutoff - 200),
         ActivityRow(first, 6, CLICK, 10, 20, 1, recorded_ms=cutoff - 1),
-        ActivityRow(first, 43_200_000, CLICK, -500, 200, 1, recorded_ms=cutoff),
+        ActivityRow(first, 43_200_000, FOCUS, label="editor.exe", recorded_ms=cutoff),
+        ActivityRow(first, 43_200_000, CLICK, -500, 200, 1, "left", cutoff),
         ActivityRow(second, 1000, KEYS, amount=3, recorded_ms=end - 43_199_000),
         ActivityRow(second, 43_200_001, CLICK, 80, 80, 1, recorded_ms=end + 1),
     ]).result(5)
@@ -71,9 +72,14 @@ def test_recent_history_crosses_midnight_and_expiry_uses_24_hours(tmp_path):
     try:
         clip = store.recent_replay(end).result(5)
         assert len(clip.frames) == 2
-        click = clip.frames[0].click
-        assert click is not None and click.x == -500 and click.recorded_monitor is not None
+        ((click, label),) = clip.frames[0].clicks
+        assert click.x == -500 and click.recorded_monitor is not None
+        assert label == "left" and clip.frames[0].application == "editor.exe"
         assert clip.frames[1].keys == 3
+        later = store.recent_replay(end, start_ms=cutoff + 1).result(5)
+        assert len(later.frames) == 1 and later.frames[0].keys == 3
+        assert later.frames[0].application == "editor.exe"
+        assert store.recent_replay(end, start_ms=end).result(5).frames == ()
         store.prune_before(cutoff).result(5)
         remaining = store.request(lambda db: db.execute(
             "SELECT kind FROM activity_v1 WHERE recorded_ms < ?", (cutoff,),
@@ -102,8 +108,8 @@ def test_history_migrates_old_local_time_and_reads_buffered_rows(tmp_path):
         pending = (ActivityRow("", 0, KEYS, amount=2, recorded_ms=recorded + 100),)
         clip = store.recent_replay(recorded + 1000, pending).result(5)
         assert len(clip.frames) == 1
-        click = clip.frames[0].click
-        assert click is not None and (click.x, click.y) == (20, 30)
+        ((click, label),) = clip.frames[0].clicks
+        assert (click.x, click.y, label) == (20, 30, "")
         assert clip.frames[0].keys == 2
         assert store.request(lambda db: db.execute(
             "SELECT COUNT(*) FROM activity_v1",

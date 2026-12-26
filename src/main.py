@@ -453,8 +453,8 @@ def main() -> int:
 
         if accepted and dialog.installation_action is not None:
             handle_hotkey(dialog.installation_action)
-        elif accepted and dialog.visualize_history:
-            open_activity()
+        elif accepted and dialog.visualize_history and not locked:
+            activity_replay.start(dialog.history_start_ms())
         elif accepted and dialog.edit_position:
             return_to_settings = True
             controller.machine.transition(AppState.CONFIGURING)

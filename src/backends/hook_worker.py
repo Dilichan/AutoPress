@@ -12,6 +12,12 @@ from src.core.coordinate_normalizer import CoordinateNormalizer
 from src.core.recorder import MacroRecorder
 from src.core.screen_bounds import ScreenBounds
 
+ACTIVITY_BUTTONS = {
+    api.WM_LBUTTONDOWN: "left",
+    api.WM_RBUTTONDOWN: "right",
+    api.WM_MBUTTONDOWN: "middle",
+}
+
 
 class HookWorker:
     def __init__(self, recorder: MacroRecorder) -> None:
@@ -191,27 +197,34 @@ class HookWorker:
 
         return api.user32.CallNextHookEx(None, code, message, address)
 
-    def _record_activity(self, kind: int, x: int = 0, y: int = 0, amount: int = 0) -> None:
+    def _record_activity(
+        self, kind: int, x: int = 0, y: int = 0, amount: int = 0, label: str = "",
+    ) -> None:
         activity = self.activity
         if activity is None or self.activity_error is not None:
             return
         try:
-            activity.input(win32gui.GetForegroundWindow(), kind, x, y, amount)
+            activity.input(win32gui.GetForegroundWindow(), kind, x, y, amount, label)
         except Exception as error:
             if self.activity is activity:
                 self.activity_error = error
 
     def _activity_mouse(self, message: int, data: api.MouseHookData) -> None:
+        label = ""
         if message == api.WM_MOUSEMOVE:
             kind, delta = MOVE, 0
-        elif message in (api.WM_LBUTTONDOWN, api.WM_RBUTTONDOWN, api.WM_MBUTTONDOWN,
-                         api.WM_XBUTTONDOWN):
+        elif message in ACTIVITY_BUTTONS:
             kind, delta = CLICK, 1
+            label = ACTIVITY_BUTTONS[message]
+        elif message == api.WM_XBUTTONDOWN:
+            kind, delta = CLICK, 1
+            label = {1: "x1", 2: "x2"}.get((data.mouseData >> 16) & 0xFFFF, "")
         elif message in (api.WM_MOUSEWHEEL, api.WM_MOUSEHWHEEL):
             kind, delta = SCROLL, ctypes.c_short(data.mouseData >> 16).value
+            label = "horizontal" if message == api.WM_MOUSEHWHEEL else "vertical"
         else:
             return
-        self._record_activity(kind, data.pt.x, data.pt.y, delta)
+        self._record_activity(kind, data.pt.x, data.pt.y, delta, label)
 
     def _run(self) -> None:
         keyboard_hook = None
