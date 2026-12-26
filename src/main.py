@@ -12,6 +12,7 @@ from src.backends.autostart import AutostartManager
 from src.backends.desktop_context import DesktopContext
 from src.backends.emergency import EmergencyMonitor
 from src.backends.fps_monitor import FpsMonitor
+from src.backends.hardware_monitor import HardwareMonitor
 from src.backends.hotkey_manager import HotkeyManager
 from src.core.controller import ApplicationController
 from src.core.hotkeys import HotkeyAction
@@ -420,6 +421,7 @@ def main() -> int:
             settings.scenario_visible = updated.scenario_visible
             settings.auto_check_updates = updated.auto_check_updates
             settings.fps_monitor_enabled = updated.fps_monitor_enabled
+            settings.hardware_metrics = updated.hardware_metrics
             settings.activity = updated.activity
             history.configure(settings.activity)
             refresh_desktop()
@@ -652,6 +654,7 @@ def main() -> int:
     )
     desktop = DesktopContext()
     fps = FpsMonitor()
+    hardware = HardwareMonitor()
     history = ActivityService(root / "activity" / "history.sqlite3", controller.hooks, desktop)
     history.configure(settings.activity)
     desktop.refresh()
@@ -695,6 +698,9 @@ def main() -> int:
         target = desktop.last_external if desktop.own_window else desktop.current
         fps.configure(settings.fps_monitor_enabled and not locked, target)
         overlay.set_fps(fps.label)
+        metrics = settings.hardware_metrics if not locked and overlay.isVisible() else []
+        hardware.configure(metrics)
+        overlay.set_hardware_metrics(metrics, hardware.snapshot())
         history.tick(not locked and (not settings.activity.enabled or desktop.interactive()))
         if settings.activity.enabled:
             overlay.activity_label.setText(f"История · {history.status}")
@@ -852,6 +858,7 @@ def main() -> int:
         key_timer.close()
         desktop_timer.stop()
         fps.close()
+        hardware.close()
         if activity_dialog is not None:
             activity_dialog.close()
         try:

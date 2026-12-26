@@ -12,7 +12,9 @@ try {
     $command = 'call "' + $compiler + '" && cl /nologo /std:c++20 /EHsc /O2 /MT /LD /DNOMINMAX ' +
         '/DWIN32_LEAN_AND_MEAN /I"' + $native + '" "' + $native + '\bridge.cpp" "' +
         $native + '\fps_collector.cpp" "' + $native + '\presented_frame_window.cpp" "' +
-        $native + '\etw_session.cpp" /link /OUT:autopress_fps.dll advapi32.lib ole32.lib user32.lib'
+        $native + '\etw_session.cpp" "' + $native + '\hardware_metrics.cpp" "' +
+        $native + '\hardware_sensors.cpp" /link /OUT:autopress_fps.dll ' +
+        'advapi32.lib ole32.lib oleaut32.lib user32.lib pdh.lib gdi32.lib dxgi.lib wbemuuid.lib'
     & cmd.exe /d /c $command
     if ($LASTEXITCODE) { throw 'FPS collector build failed' }
 } finally { Pop-Location }

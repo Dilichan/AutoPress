@@ -62,9 +62,10 @@ Independent rebuilding with modified LGPL libraries remains unverified.
 
 No private release signing key is required to build or run
 a locally rebuilt executable.
-# FluxTop FPS collector
+# FluxTop monitoring
 
-AutoPress adapts the MIT-licensed DXGI/D3D9 ETW collector from FluxTop
-(`Dilichan/FluxTop`, revision `8c32300`). Copyright (c) 2026 FluxTop
+AutoPress adapts the MIT-licensed DXGI/D3D9 ETW collector, system counters,
+GPU and disk sampling, temperature providers, and display thresholds from
+FluxTop (`Dilichan/FluxTop`, revision `8c32300`). Copyright (c) 2026 FluxTop
 contributors. The full license is included in `licenses/FluxTop.txt`.
 

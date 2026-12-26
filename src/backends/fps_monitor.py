@@ -11,12 +11,16 @@ def fps_label(value: float) -> str:
     return f"{round(value)} FPS" if math.isfinite(value) and value >= 1 else "— FPS"
 
 
+def native_monitor_path() -> Path:
+    project = Path(__file__).resolve().parents[2]
+    bundle = getattr(sys, "_MEIPASS", None)
+    directory = Path(bundle) if bundle else project / "build" / "fps"
+    return directory / "autopress_fps.dll"
+
+
 class FpsMonitor:
     def __init__(self) -> None:
-        project = Path(__file__).resolve().parents[2]
-        bundle = getattr(sys, "_MEIPASS", None)
-        directory = Path(bundle) if bundle else project / "build" / "fps"
-        self._path = directory / "autopress_fps.dll"
+        self._path = native_monitor_path()
         self._guard = Lock()
         self._wake = Event()
         self._target: Foreground | None = None

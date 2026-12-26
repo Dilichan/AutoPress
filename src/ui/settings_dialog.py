@@ -1,20 +1,24 @@
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
+    QFrame,
     QGroupBox,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QSpinBox,
     QVBoxLayout,
+    QWidget,
 )
 
 from src.core.hotkeys import HotkeyAction
 from src.storage.settings import ActivitySettings, AppSettings
+from src.ui.hardware_metrics import HardwareMetricsSettings
 from src.ui.value_slider import ValueSlider
 from src.version import APP_VERSION
 
@@ -93,7 +97,31 @@ class SettingsDialog(QDialog):
         self.edit_position = False
         self.installation_action: HotkeyAction | None = None
 
-        layout = QVBoxLayout(self)
+        dialog_layout = QVBoxLayout(self)
+        scroll = QScrollArea(self)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setStyleSheet("""
+            QScrollArea, QWidget#settingsContent { background: #171b22; }
+            QScrollBar:vertical { background: #171b22; width: 8px; }
+            QScrollBar::handle:vertical {
+                background: #414b59; min-height: 24px; border-radius: 4px;
+            }
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
+                background: transparent;
+            }
+        """)
+        content = QWidget()
+        content.setObjectName("settingsContent")
+        scroll.setWidget(content)
+        dialog_layout.addWidget(scroll, 1)
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(0, 0, 8, 0)
+        screen = self.screen()
+        height = min(680, screen.availableGeometry().height() - 40) if screen else 680
+        self.resize(520, height)
 
         application_group = QGroupBox("Приложение")
         application_layout = QVBoxLayout(application_group)
@@ -194,9 +222,11 @@ class SettingsDialog(QDialog):
         updates_layout.addWidget(self.auto_update)
         layout.addWidget(updates_group)
 
-        self.fps_monitor = QCheckBox("Показывать FPS активного приложения")
-        self.fps_monitor.setChecked(settings.fps_monitor_enabled)
-        layout.addWidget(self.fps_monitor)
+        self.hardware_metrics = HardwareMetricsSettings(
+            settings.hardware_metrics, settings.fps_monitor_enabled,
+        )
+        self.hardware_metrics.changed.connect(self.notify_changed)
+        layout.addWidget(self.hardware_metrics)
 
         activity = QGroupBox("История активности")
         activity_layout = QFormLayout(activity)
@@ -233,7 +263,7 @@ class SettingsDialog(QDialog):
         reset.clicked.connect(self.reset_defaults)
         buttons.accepted.connect(self.accept)
 
-        layout.addWidget(buttons)
+        dialog_layout.addWidget(buttons)
 
         for control in (self.opacity, self.position, self.timing):
             control.slider.valueChanged.connect(self.notify_changed)
@@ -244,7 +274,6 @@ class SettingsDialog(QDialog):
             self.repeat,
             self.scenario,
             self.auto_update,
-            self.fps_monitor,
             self.activity_enabled,
             self.activity_pause,
         ):
@@ -321,6 +350,8 @@ class SettingsDialog(QDialog):
             self.repeat.setChecked(defaults.repeat_playback)
             self.scenario.setChecked(defaults.scenario_visible)
             self.auto_update.setChecked(defaults.auto_check_updates)
+            self.hardware_metrics.fps.setChecked(defaults.fps_monitor_enabled)
+            self.hardware_metrics.set_selection(defaults.hardware_metrics)
         finally:
             self.blockSignals(False)
 
@@ -343,7 +374,8 @@ class SettingsDialog(QDialog):
         updated.repeat_playback = self.repeat.isChecked()
         updated.scenario_visible = self.scenario.isChecked()
         updated.auto_check_updates = self.auto_update.isChecked()
-        updated.fps_monitor_enabled = self.fps_monitor.isChecked()
+        updated.fps_monitor_enabled = self.hardware_metrics.fps.isChecked()
+        updated.hardware_metrics = self.hardware_metrics.selected
         updated.activity = ActivitySettings(
             enabled=self.activity_enabled.isChecked(), paused=self.activity_pause.isChecked(),
             retention_days=self.activity_days.value(), exclusions=[

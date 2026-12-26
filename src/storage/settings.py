@@ -1,6 +1,8 @@
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from src.core.hardware_metrics import HardwareMetric
 
 
 class OverlaySettings(BaseModel):
@@ -43,7 +45,13 @@ class AppSettings(BaseModel):
     auto_check_updates: bool = True
     key_timer: KeyTimerSettings = Field(default_factory=KeyTimerSettings)
     fps_monitor_enabled: bool = True
+    hardware_metrics: list[HardwareMetric] = Field(default_factory=list)
     activity: ActivitySettings = Field(default_factory=ActivitySettings)
+
+    @field_validator("hardware_metrics")
+    @classmethod
+    def unique_hardware_metrics(cls, metrics: list[HardwareMetric]) -> list[HardwareMetric]:
+        return list(dict.fromkeys(metrics))
 
 
 class SettingsStorage:
