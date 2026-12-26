@@ -35,6 +35,7 @@ class AppSettings(BaseModel):
     scenario_visible: bool = False
     auto_check_updates: bool = True
     key_timer: KeyTimerSettings = Field(default_factory=KeyTimerSettings)
+    fps_monitor_enabled: bool = True
 
 
 class SettingsStorage:

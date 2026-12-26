@@ -191,6 +191,10 @@ class SettingsDialog(QDialog):
         updates_layout.addWidget(self.auto_update)
         layout.addWidget(updates_group)
 
+        self.fps_monitor = QCheckBox("Показывать FPS активного приложения")
+        self.fps_monitor.setChecked(settings.fps_monitor_enabled)
+        layout.addWidget(self.fps_monitor)
+
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok
             | QDialogButtonBox.StandardButton.Reset
@@ -217,6 +221,7 @@ class SettingsDialog(QDialog):
             self.repeat,
             self.scenario,
             self.auto_update,
+            self.fps_monitor,
         ):
             checkbox.toggled.connect(self.notify_changed)
 
@@ -311,5 +316,6 @@ class SettingsDialog(QDialog):
         updated.repeat_playback = self.repeat.isChecked()
         updated.scenario_visible = self.scenario.isChecked()
         updated.auto_check_updates = self.auto_update.isChecked()
+        updated.fps_monitor_enabled = self.fps_monitor.isChecked()
 
         return updated

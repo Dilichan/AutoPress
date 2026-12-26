@@ -30,10 +30,13 @@ if ($LASTEXITCODE -ne 0) { throw "Icon generation failed" }
 & $python -m scripts.generate_version
 if ($LASTEXITCODE -ne 0) { throw "Version generation failed" }
 
+& .\scripts\build_fps.ps1
+
 & $buildPython -m PyInstaller `
     --noconfirm `
     --clean `
     --onefile `
+    --add-binary ".\build\fps\autopress_fps.dll;." `
     --add-data ".\licenses;licenses" `
     --add-data ".\THIRD_PARTY_NOTICES.md;." `
     --add-data ".\LICENSE;." `

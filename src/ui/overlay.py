@@ -5,6 +5,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import (
     QApplication,
+    QHBoxLayout,
     QLabel,
     QVBoxLayout,
     QWidget,
@@ -59,6 +60,14 @@ class Overlay(QWidget):
         """)
 
         self.heading = QLabel()
+        self.fps_label = QLabel()
+        self.fps_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
+        self.fps_label.setFixedWidth(93)
+        self.fps_label.setStyleSheet("color: #93b4ed; font-weight: 600;")
+        self.fps_label.hide()
+        header = QHBoxLayout()
+        header.addWidget(self.heading, 1)
+        header.addWidget(self.fps_label)
         self.timer_label = QLabel()
         self.timer_label.hide()
 
@@ -73,7 +82,7 @@ class Overlay(QWidget):
         content = QVBoxLayout(self.panel)
         content.setContentsMargins(14, 10, 14, 10)
         content.setSpacing(6)
-        content.addWidget(self.heading)
+        content.addLayout(header)
         content.addWidget(self.selected_label)
         content.addWidget(self.timer_label)
         content.addWidget(self.details)
@@ -147,6 +156,11 @@ class Overlay(QWidget):
         self.selected_label.setText(name or "")
         self.selected_label.setVisible(bool(name))
         self.adjustSize()
+
+    def set_fps(self, value: str) -> None:
+        if self.fps_label.text() != value:
+            self.fps_label.setText(value)
+            self.fps_label.setVisible(bool(value))
 
     def toggle_hints(self) -> None:
         self.settings.hints_visible = not self.settings.hints_visible

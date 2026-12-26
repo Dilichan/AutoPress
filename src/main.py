@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 from src.backends.autostart import AutostartManager
 from src.backends.desktop_context import DesktopContext
 from src.backends.emergency import EmergencyMonitor
+from src.backends.fps_monitor import FpsMonitor
 from src.backends.hotkey_manager import HotkeyManager
 from src.core.controller import ApplicationController
 from src.core.hotkeys import HotkeyAction
@@ -397,6 +398,8 @@ def main() -> int:
             settings.repeat_playback = updated.repeat_playback
             settings.scenario_visible = updated.scenario_visible
             settings.auto_check_updates = updated.auto_check_updates
+            settings.fps_monitor_enabled = updated.fps_monitor_enabled
+            refresh_desktop()
 
             overlay.setWindowOpacity(settings.overlay.opacity)
             overlay.refresh()
@@ -610,6 +613,7 @@ def main() -> int:
         root / "recordings",
     )
     desktop = DesktopContext()
+    fps = FpsMonitor()
     desktop.refresh()
     locked = False
 
@@ -639,9 +643,16 @@ def main() -> int:
 
     desktop_events = DesktopEvents(int(overlay.winId()), desktop_changed)
     app.installNativeEventFilter(desktop_events)
+
+    def refresh_desktop() -> None:
+        desktop.refresh()
+        target = desktop.last_external if desktop.own_window else desktop.current
+        fps.configure(settings.fps_monitor_enabled and not locked, target)
+        overlay.set_fps(fps.label)
+
     desktop_timer = QTimer()
     desktop_timer.setInterval(200)
-    desktop_timer.timeout.connect(desktop.refresh)
+    desktop_timer.timeout.connect(refresh_desktop)
     desktop_timer.start()
     tray.set_installation_actions(
         can_install=installation.can_install, can_remove=installation.can_remove,
@@ -786,6 +797,7 @@ def main() -> int:
         logger.info("Application shutdown")
         key_timer.cancel()
         desktop_timer.stop()
+        fps.close()
         app.removeNativeEventFilter(desktop_events)
         desktop_events.close()
         timer.stop()
