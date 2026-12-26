@@ -11,6 +11,7 @@ if TYPE_CHECKING:
 
 MOVE, CLICK, SCROLL, KEYS, ACTIVE, MONITORS, FOCUS = range(7)
 IDLE_SECONDS = 60
+HISTORY_WINDOW_MS = 24 * 60 * 60 * 1000
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,6 +23,7 @@ class ActivityRow:
     y: int = 0
     amount: int = 0
     label: str = ""
+    recorded_ms: int | None = None
 
 
 class ActivityCapture:
@@ -73,6 +75,7 @@ class ActivityCapture:
                     FOCUS,
                     amount=1,
                     label=focus.executable,
+                    recorded_ms=epoch_millis(wall),
                 )
             ]
             if focus is not None and focus != old
@@ -86,18 +89,22 @@ class ActivityCapture:
             return switches
         moment = local_millis(past)
         day = past.date().isoformat()
-        rows = [
-            ActivityRow(
-                day, min(86_399_999, moment + max(0, int((step - then) * 1000))), kind, x, y, amount
-            )
-            for step, kind, x, y, amount in data
-        ]
+        recorded_at = epoch_millis(past)
+        rows = []
+        for step, kind, x, y, amount in data:
+            offset = max(0, int((step - then) * 1000))
+            rows.append(ActivityRow(
+                day, min(HISTORY_WINDOW_MS - 1, moment + offset), kind, x, y, amount,
+                recorded_ms=recorded_at + offset,
+            ))
         if keys:
-            rows.append(ActivityRow(day, moment, KEYS, amount=keys))
+            rows.append(ActivityRow(day, moment, KEYS, amount=keys, recorded_ms=recorded_at))
         active = round(1000 * max(0, min(elapsed, last_input + IDLE_SECONDS - then)))
         if active:
-            first = min(active, 86_400_000 - moment)
-            rows.append(ActivityRow(day, moment, ACTIVE, amount=first, label=old.executable))
+            first = min(active, HISTORY_WINDOW_MS - moment)
+            rows.append(ActivityRow(
+                day, moment, ACTIVE, amount=first, label=old.executable, recorded_ms=recorded_at,
+            ))
             if active > first and focus == old:
                 rows.append(
                     ActivityRow(
@@ -106,6 +113,7 @@ class ActivityCapture:
                         ACTIVE,
                         amount=active - first,
                         label=old.executable,
+                        recorded_ms=recorded_at + first,
                     )
                 )
         return rows + switches
@@ -121,3 +129,7 @@ class ActivityCapture:
 
 def local_millis(wall: datetime) -> int:
     return ((wall.hour * 60 + wall.minute) * 60 + wall.second) * 1000 + wall.microsecond // 1000
+
+
+def epoch_millis(wall: datetime) -> int:
+    return round(wall.timestamp() * 1000)

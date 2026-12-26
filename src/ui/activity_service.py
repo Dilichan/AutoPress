@@ -1,13 +1,21 @@
 import json
 from concurrent.futures import Future
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from time import monotonic
 
 from src.backends.desktop_context import DesktopContext
 from src.backends.hook_worker import HookWorker
 from src.backends.monitors import enumerate_monitors
-from src.core.activity import MONITORS, ActivityCapture, ActivityRow, local_millis
+from src.core.activity import (
+    HISTORY_WINDOW_MS,
+    MONITORS,
+    ActivityCapture,
+    ActivityRow,
+    epoch_millis,
+    local_millis,
+)
+from src.core.activity_replay import ActivityClip
 from src.storage.activity import ActivityStore
 from src.storage.settings import ActivitySettings
 
@@ -24,34 +32,35 @@ class ActivityService:
         self._day = ""
         self._geometry = ""
         self._flush_at = 0.0
+        self._prune_at = 0.0
         self._check_geometry_at = 0.0
         self._exclusions: frozenset[str] = frozenset()
-        self._io_failed = False
+        self._error_status: str | None = None
 
     def configure(self, settings: ActivitySettings) -> None:
         if self.settings == settings:
             return
         self.suspend()
-        retention_changed = settings.retention_days != self.settings.retention_days
         self.settings = settings.model_copy(deep=True)
         self._exclusions = frozenset(name.casefold() for name in settings.exclusions)
-        self._io_failed = False
-        if retention_changed and self.store.path.exists():
-            self._prune(datetime.now().astimezone())
-
-    def _prune(self, wall: datetime) -> None:
-        cutoff = wall.date() - timedelta(days=self.settings.retention_days - 1)
-        self.store.purge(cutoff.isoformat(), older=True)
+        self._error_status = None
 
     def tick(self, allowed: bool) -> None:
+        now = monotonic()
+        if now >= self._prune_at:
+            self._prune_at = now + 60
+            if self.settings.enabled or self.store.path.exists():
+                self.store.prune_before(epoch_millis(datetime.now()) - HISTORY_WINDOW_MS)
         if self._write is not None and self._write.done():
             if self._write.exception() is not None:
-                self._io_failed = True
+                self._error_status = "Запись остановлена: хранилище недоступно"
             self._write = None
-        if not self.settings.enabled or self.settings.paused or not allowed or self._io_failed:
+        if self.hooks.activity is self.capture and self.hooks.activity_error is not None:
+            self._error_status = "Перехват истории недоступен"
+        if not self.settings.enabled or self.settings.paused or not allowed or self._error_status:
             self.suspend()
-            if self._io_failed:
-                self.status = "Запись остановлена: хранилище недоступно"
+            if self._error_status:
+                self.status = self._error_status
             elif self.settings.enabled:
                 self.status = "Приостановлена"
             else:
@@ -59,16 +68,14 @@ class ActivityService:
             return
         if self.hooks.activity is not self.capture or not self.hooks.is_running:
             if self.hooks.activity is self.capture and self.hooks.error is not None:
-                self._io_failed = True
-                self.status = "Перехват Windows недоступен"
+                self._error_status = self.status = "Перехват Windows недоступен"
                 return
             try:
                 self.hooks.set_activity(self.capture)
             except (OSError, RuntimeError, TimeoutError):
-                self.status = "Перехват Windows недоступен"
-                self._io_failed = True
+                self._error_status = self.status = "Перехват Windows недоступен"
                 return
-        wall, now = datetime.now().astimezone(), monotonic()
+        wall = datetime.now().astimezone()
         focus = self.desktop.current
         if focus is not None and focus.executable.casefold() in self._exclusions:
             focus = None
@@ -77,7 +84,6 @@ class ActivityService:
         day = wall.date().isoformat()
         if day != self._day:
             self._day, self._geometry = day, ""
-            self._prune(wall)
         if focus is not None and now >= self._check_geometry_at:
             self._check_geometry_at = now + 1
             try:
@@ -89,7 +95,10 @@ class ActivityService:
                 geometry = ""
             if geometry and geometry != self._geometry:
                 self._geometry = geometry
-                self._rows.append(ActivityRow(day, local_millis(wall), MONITORS, label=geometry))
+                self._rows.append(ActivityRow(
+                    day, local_millis(wall), MONITORS,
+                    label=geometry, recorded_ms=epoch_millis(wall),
+                ))
         if now >= self._flush_at or len(self._rows) >= 1000:
             self.flush()
             self._flush_at = now + 1
@@ -100,7 +109,7 @@ class ActivityService:
             self._rows = []
         elif len(self._rows) > 4000:
             self._rows.clear()
-            self._io_failed = True
+            self._error_status = "Запись остановлена: хранилище недоступно"
 
     def suspend(self) -> None:
         self.capture.pause()
@@ -108,14 +117,12 @@ class ActivityService:
             try:
                 self.hooks.set_activity(None)
             except (OSError, RuntimeError, TimeoutError):
-                self._io_failed = True
+                self._error_status = "Перехват Windows недоступен"
         self.flush()
 
-    def delete(self, day: str | None) -> Future[None]:
-        self.capture.pause()
-        self._rows = [row for row in self._rows if day is not None and row.day != day]
-        self._geometry = ""
-        return self.store.purge(day)
+    def recent_replay(self) -> Future[ActivityClip]:
+        self.flush()
+        return self.store.recent_replay(epoch_millis(datetime.now()), tuple(self._rows))
 
     def close(self) -> None:
         self.suspend()

@@ -11,7 +11,6 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
-    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -28,7 +27,6 @@ class SettingsDialog(QDialog):
     position_reset = Signal()
     autostart_changed = Signal(bool)
     offer_installation_changed = Signal(bool)
-    activity_requested = Signal()
 
     def __init__(self, settings: AppSettings) -> None:
         super().__init__()
@@ -95,6 +93,7 @@ class SettingsDialog(QDialog):
             }
         """)
         self.edit_position = False
+        self.visualize_history = False
         self.installation_action: HotkeyAction | None = None
 
         dialog_layout = QVBoxLayout(self)
@@ -229,23 +228,31 @@ class SettingsDialog(QDialog):
         layout.addWidget(updates_group)
 
         activity = QGroupBox("История активности")
-        activity_layout = QFormLayout(activity)
-        self.activity_enabled = QCheckBox("Собирать локальную историю")
+        activity_layout = QVBoxLayout(activity)
+        self.activity_enabled = QCheckBox("Записывать активность · хранение 24 часа")
         self.activity_enabled.setChecked(settings.activity.enabled)
+        activity_layout.addWidget(self.activity_enabled)
+
+        self.activity_replay = QPushButton("Визуализировать историю")
+        self.activity_replay.clicked.connect(self.request_history)
+        activity_layout.addWidget(self.activity_replay)
+
+        activity_options = QPushButton("Пауза и исключения")
+        activity_options.setCheckable(True)
+        activity_layout.addWidget(activity_options)
+        extra = QWidget()
+        extra_layout = QFormLayout(extra)
+        extra_layout.setContentsMargins(0, 0, 0, 0)
         self.activity_pause = QCheckBox("Приостановить запись")
         self.activity_pause.setChecked(settings.activity.paused)
-        self.activity_days = QSpinBox()
-        self.activity_days.setRange(1, 90)
-        self.activity_days.setValue(settings.activity.retention_days)
         self.activity_excluded = QLineEdit(", ".join(settings.activity.exclusions))
         self.activity_excluded.setPlaceholderText("Например: browser.exe, messenger.exe")
-        activity_status = QPushButton("Открыть историю и управление данными")
-        activity_status.clicked.connect(self.activity_requested.emit)
-        activity_layout.addRow(self.activity_enabled)
-        activity_layout.addRow(self.activity_pause)
-        activity_layout.addRow("Срок хранения, дней", self.activity_days)
-        activity_layout.addRow("Исключённые EXE", self.activity_excluded)
-        activity_layout.addRow(activity_status)
+        extra_layout.addRow(self.activity_pause)
+        extra_layout.addRow("Исключённые EXE", self.activity_excluded)
+        activity_layout.addWidget(extra)
+        activity_options.toggled.connect(extra.setVisible)
+        activity_options.setChecked(settings.activity.paused)
+        extra.setVisible(settings.activity.paused)
         layout.addWidget(activity)
 
         buttons = QDialogButtonBox(
@@ -278,7 +285,6 @@ class SettingsDialog(QDialog):
             self.activity_pause,
         ):
             checkbox.toggled.connect(self.notify_changed)
-        self.activity_days.valueChanged.connect(self.notify_changed)
         self.activity_excluded.editingFinished.connect(self.notify_changed)
 
     def set_installation_state(
@@ -300,6 +306,10 @@ class SettingsDialog(QDialog):
 
     def request_installation(self, action: HotkeyAction) -> None:
         self.installation_action = action
+        self.accept()
+
+    def request_history(self) -> None:
+        self.visualize_history = True
         self.accept()
 
     def set_autostart_state(
@@ -378,7 +388,7 @@ class SettingsDialog(QDialog):
         updated.hardware_metrics = self.hardware_metrics.selected
         updated.activity = ActivitySettings(
             enabled=self.activity_enabled.isChecked(), paused=self.activity_pause.isChecked(),
-            retention_days=self.activity_days.value(), exclusions=[
+            exclusions=[
                 name.strip().casefold() for name in self.activity_excluded.text().split(",")
                 if name.strip()
             ][:100],

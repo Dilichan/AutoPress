@@ -308,7 +308,7 @@ class Overlay(QWidget):
                     "Ctrl+N  Точное воспроизведение\n"
                     "Ctrl+M  Библиотека макросов\n"
                     "Ctrl+Alt+T  Таймер\n"
-                    "Ctrl+Alt+A  История активности\n"
+                    "Ctrl+Alt+A  Визуализировать историю\n"
                     "Ctrl+Alt+O  Настройки\n"
                     "Ctrl+Alt+H  Скрыть оверлей\n"
                     "Ctrl+Alt+V  Визуализация сценария\n"

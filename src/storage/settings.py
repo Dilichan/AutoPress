@@ -28,7 +28,6 @@ class KeyTimerSettings(BaseModel):
 class ActivitySettings(BaseModel):
     enabled: bool = False
     paused: bool = False
-    retention_days: int = Field(default=14, ge=1, le=90)
     exclusions: list[str] = Field(default_factory=list, max_length=100)
 
 

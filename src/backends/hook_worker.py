@@ -24,6 +24,7 @@ class HookWorker:
         self._normalizer: CoordinateNormalizer | None = None
         self._macro_enabled = True
         self.activity: ActivityCapture | None = None
+        self.activity_error: Exception | None = None
 
     @property
     def is_running(self) -> bool:
@@ -48,10 +49,13 @@ class HookWorker:
             for m in enumerate_monitors()
         )
         self._macro_enabled = True
-        if not self.is_running:
+        if self.is_running:
+            self._wait_until_ready()
+        else:
             self._start_worker()
 
     def set_activity(self, activity: ActivityCapture | None) -> None:
+        self.activity_error = None
         self.activity = activity
         if activity is not None and not self.is_running:
             self._macro_enabled = False
@@ -76,9 +80,10 @@ class HookWorker:
             daemon=True,
         )
         self._thread.start()
-        if not wait:
-            return
+        if wait:
+            self._wait_until_ready()
 
+    def _wait_until_ready(self) -> None:
         if not self._ready.wait(5):
             self.stop()
             raise TimeoutError("Hook initialization timed out")
@@ -120,14 +125,13 @@ class HookWorker:
                     ctypes.POINTER(api.KeyboardHookData),
                 ).contents
 
-                activity = self.activity
-                if (activity is not None and message in (api.WM_KEYDOWN, api.WM_SYSKEYDOWN)
-                        and not data.flags & api.LLKHF_INJECTED):
-                    activity.input(win32gui.GetForegroundWindow(), KEYS)
                 event = decode_keyboard(message, data) if self._macro_enabled else None
 
                 if event is not None:
                     self.recorder.record(event)
+                key_down = message in (api.WM_KEYDOWN, api.WM_SYSKEYDOWN)
+                if key_down and not data.flags & api.LLKHF_INJECTED:
+                    self._record_activity(KEYS)
 
         except Exception as error:
             self._error = error
@@ -156,9 +160,6 @@ class HookWorker:
                     ctypes.POINTER(api.MouseHookData),
                 ).contents
 
-                activity = self.activity
-                if activity is not None and not data.flags & api.LLMHF_INJECTED:
-                    self._activity_mouse(activity, message, data)
                 event = decode_mouse(message, data) if self._macro_enabled else None
 
                 if event is not None:
@@ -173,6 +174,8 @@ class HookWorker:
                             )
 
                     self.recorder.record(event)
+                if self.activity is not None and not data.flags & api.LLMHF_INJECTED:
+                    self._activity_mouse(message, data)
 
         except Exception as error:
             self._error = error
@@ -188,8 +191,17 @@ class HookWorker:
 
         return api.user32.CallNextHookEx(None, code, message, address)
 
-    @staticmethod
-    def _activity_mouse(activity: ActivityCapture, message: int, data: api.MouseHookData) -> None:
+    def _record_activity(self, kind: int, x: int = 0, y: int = 0, amount: int = 0) -> None:
+        activity = self.activity
+        if activity is None or self.activity_error is not None:
+            return
+        try:
+            activity.input(win32gui.GetForegroundWindow(), kind, x, y, amount)
+        except Exception as error:
+            if self.activity is activity:
+                self.activity_error = error
+
+    def _activity_mouse(self, message: int, data: api.MouseHookData) -> None:
         if message == api.WM_MOUSEMOVE:
             kind, delta = MOVE, 0
         elif message in (api.WM_LBUTTONDOWN, api.WM_RBUTTONDOWN, api.WM_MBUTTONDOWN,
@@ -199,7 +211,7 @@ class HookWorker:
             kind, delta = SCROLL, ctypes.c_short(data.mouseData >> 16).value
         else:
             return
-        activity.input(win32gui.GetForegroundWindow(), kind, data.pt.x, data.pt.y, delta)
+        self._record_activity(kind, data.pt.x, data.pt.y, delta)
 
     def _run(self) -> None:
         keyboard_hook = None

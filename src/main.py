@@ -288,6 +288,7 @@ def main() -> int:
         nonlocal return_to_settings
         return_to_settings = False
         key_timer.cancel()
+        activity_replay.stop()
 
         try:
             if settings_dialog is not None:
@@ -309,23 +310,10 @@ def main() -> int:
     )
 
     settings_dialog: SettingsDialog | None = None
-    activity_dialog: ActivityReplay | None = None
 
     def open_activity() -> None:
-        nonlocal activity_dialog
-        if activity_dialog is None:
-            dialog = ActivityReplay(history, settings_dialog)
-
-            def finish() -> None:
-                nonlocal activity_dialog
-                activity_dialog = None
-                dialog.deleteLater()
-
-            dialog.finished.connect(finish)
-            activity_dialog = dialog
-        activity_dialog.show()
-        activity_dialog.raise_()
-        activity_dialog.activateWindow()
+        if not locked:
+            activity_replay.toggle()
 
     def open_settings() -> None:
         nonlocal settings_dialog, return_to_settings
@@ -337,7 +325,6 @@ def main() -> int:
             return
 
         dialog = SettingsDialog(settings)
-        dialog.activity_requested.connect(open_activity)
         if packaged:
             dialog.set_installation_state(
                 installed=protected_installation,
@@ -466,6 +453,8 @@ def main() -> int:
 
         if accepted and dialog.installation_action is not None:
             handle_hotkey(dialog.installation_action)
+        elif accepted and dialog.visualize_history:
+            open_activity()
         elif accepted and dialog.edit_position:
             return_to_settings = True
             controller.machine.transition(AppState.CONFIGURING)
@@ -599,6 +588,7 @@ def main() -> int:
             if action == HotkeyAction.RECORD:
                 if controller.state == AppState.IDLE:
                     key_timer.cancel()
+                    activity_replay.stop()
                     scenario_overlay.hide()
                     controller.start_recording()
                     emergency.start()
@@ -615,6 +605,7 @@ def main() -> int:
             elif action in (HotkeyAction.PLAY, HotkeyAction.PLAY_EXACT):
                 if controller.state == AppState.IDLE:
                     key_timer.cancel()
+                    activity_replay.stop()
                     restore_selection()
                     mode = (
                         PlaybackMode.EXACT
@@ -656,6 +647,7 @@ def main() -> int:
     fps = FpsMonitor()
     hardware = HardwareMonitor()
     history = ActivityService(root / "activity" / "history.sqlite3", controller.hooks, desktop)
+    activity_replay = ActivityReplay(history, tray.notify)
     history.configure(settings.activity)
     desktop.refresh()
     locked = False
@@ -687,6 +679,7 @@ def main() -> int:
         nonlocal locked
         locked = blocked
         key_timer.cancel()
+        activity_replay.stop()
         desktop.reset()
         history.suspend()
 
@@ -704,9 +697,7 @@ def main() -> int:
         history.tick(not locked and (not settings.activity.enabled or desktop.interactive()))
         if settings.activity.enabled:
             overlay.activity_label.setText(f"История · {history.status}")
-            tray.history_action.setText(f"История активности · {history.status}")
-        else:
-            tray.history_action.setText("История активности (Ctrl+Alt+A)")
+        tray.set_history_replay(activity_replay.active)
         overlay.activity_label.setVisible(settings.activity.enabled)
 
     desktop_timer = QTimer()
@@ -859,8 +850,7 @@ def main() -> int:
         desktop_timer.stop()
         fps.close()
         hardware.close()
-        if activity_dialog is not None:
-            activity_dialog.close()
+        activity_replay.close()
         try:
             history.close()
         except Exception:

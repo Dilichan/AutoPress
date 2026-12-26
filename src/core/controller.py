@@ -194,7 +194,7 @@ class ApplicationController:
 
     def reset_error(self) -> None:
         if self.state == AppState.ERROR:
-            if self.hooks.is_running or self.player.is_playing:
+            if self.recorder.is_recording or self.player.is_playing:
                 raise RuntimeError("Workers are still running")
 
             self.last_error = None
