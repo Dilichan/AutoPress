@@ -3,6 +3,7 @@ from typing import Any
 from unittest.mock import Mock
 
 import pytest
+from PySide6.QtWidgets import QScrollArea
 from pytestqt.qtbot import QtBot
 
 from src.backends.hardware_monitor import SYSTEM_DEVICE, NativeReading, read_native
@@ -68,6 +69,15 @@ def test_settings_persist_checkbox_click_order(qtbot: QtBot, tmp_path: Path) -> 
     dialog = SettingsDialog(settings)
     qtbot.addWidget(dialog)
     assert not dialog.hardware_metrics.fps.isChecked()
+    scroll = dialog.findChild(QScrollArea)
+    assert scroll is not None
+    content = scroll.widget()
+    assert content is not None
+    layout = content.layout()
+    assert layout is not None
+    first = layout.itemAt(0)
+    assert first is not None
+    assert first.widget() is dialog.hardware_metrics
 
     boxes = dialog.hardware_metrics._checkboxes
     boxes[Metric.DISK_TEMPERATURE].click()

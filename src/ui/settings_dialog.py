@@ -123,6 +123,12 @@ class SettingsDialog(QDialog):
         height = min(680, screen.availableGeometry().height() - 40) if screen else 680
         self.resize(520, height)
 
+        self.hardware_metrics = HardwareMetricsSettings(
+            settings.hardware_metrics, settings.fps_monitor_enabled,
+        )
+        self.hardware_metrics.changed.connect(self.notify_changed)
+        layout.addWidget(self.hardware_metrics)
+
         application_group = QGroupBox("Приложение")
         application_layout = QVBoxLayout(application_group)
 
@@ -221,12 +227,6 @@ class SettingsDialog(QDialog):
 
         updates_layout.addWidget(self.auto_update)
         layout.addWidget(updates_group)
-
-        self.hardware_metrics = HardwareMetricsSettings(
-            settings.hardware_metrics, settings.fps_monitor_enabled,
-        )
-        self.hardware_metrics.changed.connect(self.notify_changed)
-        layout.addWidget(self.hardware_metrics)
 
         activity = QGroupBox("История активности")
         activity_layout = QFormLayout(activity)

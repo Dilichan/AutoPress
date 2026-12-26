@@ -71,7 +71,7 @@ class HardwareMetricsSettings(QGroupBox):
         self.fps.setChecked(fps_enabled)
         self.fps.toggled.connect(lambda _checked: self.changed.emit())
         layout.addWidget(self.fps)
-        hint = QLabel("Показатели идут справа от FPS в порядке включения.")
+        hint = QLabel("Отметьте нужные показатели. Они появятся справа от FPS в порядке включения.")
         hint.setWordWrap(True)
         layout.addWidget(hint)
 
