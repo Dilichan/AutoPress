@@ -40,14 +40,32 @@ class SettingsStorage:
         return AppSettings.model_validate_json(self.path.read_text(encoding="utf-8"))
 
     def save(self, settings: AppSettings) -> None:
-        self.path.parent.mkdir(
-            parents=True,
-            exist_ok=True,
-        )
+        save_settings(self.path, settings)
 
-        temporary = self.path.with_suffix(".tmp")
-        temporary.write_text(
-            settings.model_dump_json(indent=2),
-            encoding="utf-8",
-        )
-        temporary.replace(self.path)
+
+class InstallationPreferences(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    offer_installation: bool = True
+
+
+class InstallationPreferencesStorage:
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    def load(self) -> InstallationPreferences:
+        try:
+            data = self.path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return InstallationPreferences()
+        return InstallationPreferences.model_validate_json(data)
+
+    def save(self, preferences: InstallationPreferences) -> None:
+        save_settings(self.path, preferences)
+
+
+def save_settings(path: Path, settings: BaseModel) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(settings.model_dump_json(indent=2), encoding="utf-8")
+    temporary.replace(path)

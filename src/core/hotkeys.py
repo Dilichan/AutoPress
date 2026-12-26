@@ -16,6 +16,8 @@ class HotkeyAction(StrEnum):
     EMERGENCY_STOP = "emergency_stop"
     CHECK_UPDATES = "check_updates"
     TOGGLE_AUTO_UPDATE = "toggle_auto_update"
+    INSTALL_APPLICATION = "install_application"
+    UNINSTALL_APPLICATION = "uninstall_application"
     EXIT = "exit"
 
 

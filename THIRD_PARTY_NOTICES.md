@@ -1,6 +1,6 @@
 ﻿# Third-party notices
 
-AutoPress 0.5.0
+AutoPress 0.5.1
 
 The original AutoPress source code is licensed under the MIT License.
 Third-party components retain their respective licenses.
@@ -49,7 +49,7 @@ for debugging such modifications.
 ## Corresponding sources and rebuilding
 
 Corresponding third-party source archives are provided alongside
-official binary releases as AutoPress-0.5.0-third-party-sources.zip.
+official binary releases as AutoPress-0.5.1-third-party-sources.zip.
 
 Release files are available at:
 

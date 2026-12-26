@@ -36,9 +36,17 @@
 - No installed Python required.
 - No internet connection required.
 - Packaged executable must request administrator privileges via UAC.
+- Distribute one `AutoPress.exe` with Portable and Installed modes.
+- Keep recording, playback, visualization, settings, macro management and update checks available in Portable mode.
+- Offer installation at ordinary Portable startup until the user disables the offer. Keep installation available from the tray and settings.
+- Share `%LOCALAPPDATA%\AutoPress` between modes and preserve existing settings and macro formats.
+- Install under the Windows Program Files known folder with explicit consent and a verified signed release manifest.
+- Keep Portable updates manual. Reserve transactional replacement, recovery and autostart for protected installations.
+- Keep first-install and removal operations scoped to the managed installation. Preserve user data on removal.
 
 ## Git
 - Main branch: main.
+- Develop 0.5.1 on `release/0.5.1`. Merge, tag and release only with separate approval.
 - Use descriptive commits.
 - Never commit recordings or local settings.
 

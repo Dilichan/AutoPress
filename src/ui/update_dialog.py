@@ -71,13 +71,24 @@ class UpdateDialog(QDialog):
 
         self.later_button = QPushButton("Позже")
         self.update_button = QPushButton("Обновить")
+        self.install_button = QPushButton("Установить AutoPress")
+        self.install_button.hide()
 
         self.later_button.clicked.connect(self.reject)
 
         buttons.addWidget(self.later_button)
+        buttons.addWidget(self.install_button)
         buttons.addWidget(self.update_button)
 
         layout.addLayout(buttons)
+
+    def set_portable(self, can_install: bool) -> None:
+        self.status.setText(
+            "Скачайте новую версию с GitHub и вручную замените AutoPress.exe после выхода. "
+            "Защищённая установка позволяет обновляться из приложения."
+        )
+        self.update_button.setText("Скачать с GitHub")
+        self.install_button.setVisible(can_install)
 
     def set_downloading(self) -> None:
         self.heading.setText("Скачивание обновления")

@@ -1,5 +1,6 @@
 import logging
 import msvcrt
+from collections.abc import Callable
 from typing import BinaryIO
 
 from src.updates.file_copy import FileDigest, copy_verified
@@ -28,13 +29,16 @@ def prepare_verified_file(
     name: str,
     source: BinaryIO,
     expected: FileDigest,
+    *,
+    validate: Callable[[int], None] | None = None,
 ) -> FileDigest:
+    check = validate or validate_file_handle
     with open_relative_binary_file(parent, name) as destination:
         handle = msvcrt.get_osfhandle(destination.fileno())
         completed = False
 
         try:
-            validate_file_handle(handle)
+            check(handle)
 
             actual = copy_verified(
                 source,
@@ -42,7 +46,7 @@ def prepare_verified_file(
                 expected,
             )
 
-            validate_file_handle(handle)
+            check(handle)
 
             completed = True
             return actual

@@ -32,8 +32,8 @@ def current_user_sid() -> str:
 
 
 class AutostartManager:
-    def __init__(self) -> None:
-        self.executable = Path(sys.executable)
+    def __init__(self, executable: Path | None = None) -> None:
+        self.executable = executable if executable is not None else Path(sys.executable)
         self.sid = current_user_sid()
         self.task_name = f"AutoPress-Autostart-{self.sid}"
 
@@ -171,3 +171,24 @@ class AutostartManager:
             self.enable()
         else:
             self.disable()
+
+
+def remove_installation_tasks(executable: Path) -> None:
+    manager = AutostartManager(executable)
+    _, folder = manager.connect()
+    prefix = "AutoPress-Autostart-"
+
+    for task in folder.GetTasks(1):
+        name = str(task.Name)
+        if not name.startswith(prefix):
+            continue
+        sid = name.removeprefix(prefix)
+        try:
+            security_id = win32security.ConvertStringSidToSid(sid)
+            canonical = win32security.ConvertSidToStringSid(security_id)
+        except pywintypes.error:
+            continue
+        if canonical == sid:
+            manager.sid = sid
+            if manager.matches(task):
+                folder.DeleteTask(name, 0)

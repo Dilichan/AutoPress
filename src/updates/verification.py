@@ -27,6 +27,18 @@ def verify_manifest(
     current_version: str,
     public_key: bytes | None = None,
 ) -> UpdateManifest:
+    manifest = verify_release_manifest(data, signature, expected_version, public_key)
+    if not is_newer(manifest.version, current_version):
+        raise UpdateVerificationError("Update is not newer than installed version")
+    return manifest
+
+
+def verify_release_manifest(
+    data: bytes,
+    signature: bytes,
+    expected_version: str,
+    public_key: bytes | None = None,
+) -> UpdateManifest:
     if not 0 < len(data) <= MAX_MANIFEST_SIZE:
         raise UpdateVerificationError("Invalid manifest size")
 
@@ -48,9 +60,6 @@ def verify_manifest(
 
     if manifest.version != expected_version:
         raise UpdateVerificationError("Release version mismatch")
-
-    if not is_newer(manifest.version, current_version):
-        raise UpdateVerificationError("Update is not newer than installed version")
 
     return manifest
 

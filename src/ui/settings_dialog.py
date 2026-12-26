@@ -5,11 +5,13 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QFormLayout,
     QGroupBox,
+    QLabel,
     QMessageBox,
     QPushButton,
     QVBoxLayout,
 )
 
+from src.core.hotkeys import HotkeyAction
 from src.storage.settings import AppSettings
 from src.ui.value_slider import ValueSlider
 from src.version import APP_VERSION
@@ -19,6 +21,7 @@ class SettingsDialog(QDialog):
     changed = Signal()
     position_reset = Signal()
     autostart_changed = Signal(bool)
+    offer_installation_changed = Signal(bool)
 
     def __init__(self, settings: AppSettings) -> None:
         super().__init__()
@@ -85,6 +88,7 @@ class SettingsDialog(QDialog):
             }
         """)
         self.edit_position = False
+        self.installation_action: HotkeyAction | None = None
 
         layout = QVBoxLayout(self)
 
@@ -96,6 +100,29 @@ class SettingsDialog(QDialog):
         self.autostart.toggled.connect(self.autostart_changed.emit)
 
         application_layout.addWidget(self.autostart)
+
+        self.installation_mode = QLabel()
+        self.installation_mode.hide()
+        application_layout.addWidget(self.installation_mode)
+
+        self.offer_installation = QCheckBox("Предлагать установку при запуске Portable")
+        self.offer_installation.toggled.connect(self.offer_installation_changed.emit)
+        self.offer_installation.hide()
+        application_layout.addWidget(self.offer_installation)
+
+        self.install = QPushButton("Установить AutoPress")
+        self.install.clicked.connect(
+            lambda: self.request_installation(HotkeyAction.INSTALL_APPLICATION),
+        )
+        self.install.hide()
+        application_layout.addWidget(self.install)
+
+        self.uninstall = QPushButton("Удалить AutoPress")
+        self.uninstall.clicked.connect(
+            lambda: self.request_installation(HotkeyAction.UNINSTALL_APPLICATION),
+        )
+        self.uninstall.hide()
+        application_layout.addWidget(self.uninstall)
         layout.addWidget(application_group)
 
         overlay_group = QGroupBox("Оверлей")
@@ -192,6 +219,27 @@ class SettingsDialog(QDialog):
             self.auto_update,
         ):
             checkbox.toggled.connect(self.notify_changed)
+
+    def set_installation_state(
+        self, *, installed: bool, can_install: bool, can_remove: bool, offer_on_startup: bool,
+    ) -> None:
+        self.installation_mode.setText("Режим Installed" if installed else "Режим Portable")
+        self.installation_mode.show()
+        self.install.setVisible(can_install)
+        self.uninstall.setVisible(can_remove)
+        self.offer_installation.setVisible(can_install)
+        self.set_installation_preference(offer_on_startup)
+
+    def set_installation_preference(self, enabled: bool) -> None:
+        previous = self.offer_installation.blockSignals(True)
+        try:
+            self.offer_installation.setChecked(enabled)
+        finally:
+            self.offer_installation.blockSignals(previous)
+
+    def request_installation(self, action: HotkeyAction) -> None:
+        self.installation_action = action
+        self.accept()
 
     def set_autostart_state(
         self,

@@ -1,3 +1,4 @@
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -71,6 +72,38 @@ def test_cancel_dialog(controller, release):
 
     assert controller.dialog is None
     assert not controller.active
+
+
+@pytest.mark.parametrize("official", [True, False])
+def test_portable_download_only_opens_official_asset(qtbot, tmp_path, release, official):
+    controller = UpdateController("0.3.0", tmp_path, allow_download=True, portable=True)
+    base_url = "https://github.com/Dilichan/AutoPress" if official else "https://example.com"
+    url = f"{base_url}/releases/download/v0.4.0/AutoPress.exe"
+    release = replace(release, executable=replace(release.executable, url=url))
+    try:
+        assert controller.offer(release)
+        dialog = controller.dialog
+        assert dialog is not None
+        with (
+            patch(
+                "src.ui.update_controller.QDesktopServices.openUrl", return_value=True
+            ) as open_url,
+            patch.object(controller.manager, "start") as auto_download,
+            patch("src.ui.update_controller.request_installation") as auto_install,
+        ):
+            dialog.update_button.click()
+            if not official:
+                controller.start_download()
+        auto_download.assert_not_called()
+        auto_install.assert_not_called()
+        if official:
+            assert open_url.call_args.args[0].toString() == url
+            assert controller.dialog is None
+        else:
+            open_url.assert_not_called()
+            assert controller.dialog is not None
+    finally:
+        controller.close()
 
 
 def test_successful_download(controller, release, tmp_path):

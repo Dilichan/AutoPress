@@ -110,6 +110,12 @@ class ApplicationTray(QObject):
         self.auto_update.setCheckable(True)
         self.auto_update.triggered.connect(lambda: callback(HotkeyAction.TOGGLE_AUTO_UPDATE))
 
+        self.install = self.menu.addAction("Установить AutoPress")
+        self.install.triggered.connect(lambda: callback(HotkeyAction.INSTALL_APPLICATION))
+        self.uninstall = self.menu.addAction("Удалить AutoPress")
+        self.uninstall.triggered.connect(lambda: callback(HotkeyAction.UNINSTALL_APPLICATION))
+        self.set_installation_actions(can_install=False, can_remove=False)
+
         self.stop = self.menu.addAction("Аварийная остановка")
         self.stop.triggered.connect(lambda: callback(HotkeyAction.EMERGENCY_STOP))
 
@@ -126,6 +132,10 @@ class ApplicationTray(QObject):
 
     def set_auto_update(self, enabled: bool) -> None:
         self.auto_update.setChecked(enabled)
+
+    def set_installation_actions(self, *, can_install: bool, can_remove: bool) -> None:
+        self.install.setVisible(can_install)
+        self.uninstall.setVisible(can_remove)
 
     def set_update_busy(self, busy: bool) -> None:
         self.check_updates.setText("Проверка обновлений..." if busy else "Проверить обновления")
@@ -175,6 +185,8 @@ class ApplicationTray(QObject):
 
         self.check_updates.setEnabled(idle)
         self.auto_update.setEnabled(idle)
+        self.install.setEnabled(idle)
+        self.uninstall.setEnabled(idle)
         self.library.setEnabled(idle)
         self.configuration.setEnabled(idle)
         self.visibility.setEnabled(idle)

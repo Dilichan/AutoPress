@@ -7,7 +7,7 @@ from src.updates.install_identity import verify_install_identity
 from src.updates.install_replace import verify_digest
 from src.updates.install_target import (
     open_install_directory,
-    validate_install_handle,
+    validate_install_binary,
 )
 from src.updates.mutex import update_mutex
 from src.updates.native_fs import (
@@ -82,7 +82,7 @@ def rollback_installation(
                         existing=True,
                         read_only=True,
                     ) as installed:
-                        validate_install_handle(msvcrt.get_osfhandle(installed.fileno()))
+                        validate_install_binary(msvcrt.get_osfhandle(installed.fileno()))
                         actual = calculate_digest(installed)
 
                     if actual != expected:
@@ -112,6 +112,7 @@ def rollback_installation(
                             temporary,
                             backup,
                             expected,
+                            validate=validate_install_binary,
                         )
 
                         with open_relative_binary_file(
@@ -120,7 +121,7 @@ def rollback_installation(
                             existing=True,
                         ) as restored:
                             handle = msvcrt.get_osfhandle(restored.fileno())
-                            validate_file_handle(handle)
+                            validate_install_binary(handle)
                             verify_digest(
                                 calculate_digest(restored),
                                 transaction.original,
@@ -139,7 +140,7 @@ def rollback_installation(
                         existing=True,
                         read_only=True,
                     ) as installed:
-                        validate_install_handle(msvcrt.get_osfhandle(installed.fileno()))
+                        validate_install_binary(msvcrt.get_osfhandle(installed.fileno()))
                         verify_digest(
                             calculate_digest(installed),
                             transaction.original,

@@ -1,9 +1,10 @@
 import msvcrt
+from collections.abc import Callable
 from pathlib import Path
 
 from src.updates.install_files import backup_name, staged_name
 from src.updates.install_identity import verify_install_identity
-from src.updates.install_target import open_install_directory
+from src.updates.install_target import open_install_directory, validate_install_binary
 from src.updates.mutex import update_mutex
 from src.updates.native_fs import (
     mark_file_for_deletion,
@@ -26,7 +27,10 @@ CLEANUP_STATES = frozenset(
 )
 
 
-def remove_protected_file(parent: int, name: str) -> None:
+def remove_protected_file(
+    parent: int, name: str, *, validate: Callable[[int], None] | None = None
+) -> None:
+    check = validate or validate_file_handle
     try:
         with open_relative_binary_file(
             parent,
@@ -34,7 +38,7 @@ def remove_protected_file(parent: int, name: str) -> None:
             existing=True,
         ) as file:
             handle = msvcrt.get_osfhandle(file.fileno())
-            validate_file_handle(handle)
+            check(handle)
             mark_file_for_deletion(handle)
     except OSError as error:
         if error.winerror != 2:
@@ -69,6 +73,7 @@ def cleanup_installation(transaction_id: str) -> None:
                 remove_protected_file(
                     parent,
                     staged_name(transaction_id),
+                    validate=validate_install_binary,
                 )
 
             remove_protected_file(
