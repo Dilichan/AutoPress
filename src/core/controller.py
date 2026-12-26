@@ -59,7 +59,7 @@ class ApplicationController:
         self.machine.transition(AppState.STOPPING)
 
         try:
-            self.hooks.stop()
+            self.hooks.stop_recording()
 
             if self.hooks.error is not None:
                 raise RuntimeError("Recording failed") from self.hooks.error
@@ -180,7 +180,7 @@ class ApplicationController:
             self.machine.transition(AppState.STOPPING)
 
             try:
-                self.hooks.stop()
+                self.hooks.stop_recording()
                 self.recorder.cancel()
                 self.machine.transition(AppState.IDLE)
             except Exception as error:

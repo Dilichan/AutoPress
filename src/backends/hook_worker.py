@@ -2,9 +2,12 @@ import ctypes
 from ctypes import wintypes
 from threading import Event, Thread
 
+import win32gui
+
 from src.backends import winapi as api
 from src.backends.hooks import decode_keyboard, decode_mouse
 from src.backends.monitors import enumerate_monitors
+from src.core.activity import CLICK, KEYS, MOVE, SCROLL, ActivityCapture
 from src.core.coordinate_normalizer import CoordinateNormalizer
 from src.core.recorder import MacroRecorder
 from src.core.screen_bounds import ScreenBounds
@@ -19,6 +22,8 @@ class HookWorker:
         self._stop = Event()
         self._error: Exception | None = None
         self._normalizer: CoordinateNormalizer | None = None
+        self._macro_enabled = True
+        self.activity: ActivityCapture | None = None
 
     @property
     def is_running(self) -> bool:
@@ -29,16 +34,37 @@ class HookWorker:
         return self._error
 
     def start(self) -> None:
-        if self.is_running:
+        if self.is_running and self._macro_enabled:
             raise RuntimeError("Hook worker is already running")
 
         if not self.recorder.is_recording:
             raise RuntimeError("Recording must be started first")
 
+        if self.is_running and self._stop.is_set():
+            self.stop()
+
         self._normalizer = CoordinateNormalizer(
             ScreenBounds(m.x, m.y, m.width, m.height)
             for m in enumerate_monitors()
         )
+        self._macro_enabled = True
+        if not self.is_running:
+            self._start_worker()
+
+    def set_activity(self, activity: ActivityCapture | None) -> None:
+        self.activity = activity
+        if activity is not None and not self.is_running:
+            self._macro_enabled = False
+            self._start_worker(wait=False)
+        elif activity is None and not self._macro_enabled:
+            self.stop(wait=False)
+
+    def stop_recording(self) -> None:
+        self._macro_enabled = False
+        if self.activity is None:
+            self.stop()
+
+    def _start_worker(self, *, wait: bool = True) -> None:
 
         self._ready.clear()
         self._stop.clear()
@@ -50,6 +76,8 @@ class HookWorker:
             daemon=True,
         )
         self._thread.start()
+        if not wait:
+            return
 
         if not self._ready.wait(5):
             self.stop()
@@ -58,7 +86,7 @@ class HookWorker:
         if self._error is not None:
             raise RuntimeError("Hook initialization failed") from self._error
 
-    def stop(self) -> None:
+    def stop(self, *, wait: bool = True) -> None:
         self._stop.set()
 
         if self.is_running and self._thread_id:
@@ -69,6 +97,8 @@ class HookWorker:
                 0,
             )
 
+        if not wait:
+            return
         if self._thread is not None:
             self._thread.join(timeout=5)
 
@@ -90,7 +120,11 @@ class HookWorker:
                     ctypes.POINTER(api.KeyboardHookData),
                 ).contents
 
-                event = decode_keyboard(message, data)
+                activity = self.activity
+                if (activity is not None and message in (api.WM_KEYDOWN, api.WM_SYSKEYDOWN)
+                        and not data.flags & api.LLKHF_INJECTED):
+                    activity.input(win32gui.GetForegroundWindow(), KEYS)
+                event = decode_keyboard(message, data) if self._macro_enabled else None
 
                 if event is not None:
                     self.recorder.record(event)
@@ -122,7 +156,10 @@ class HookWorker:
                     ctypes.POINTER(api.MouseHookData),
                 ).contents
 
-                event = decode_mouse(message, data)
+                activity = self.activity
+                if activity is not None and not data.flags & api.LLMHF_INJECTED:
+                    self._activity_mouse(activity, message, data)
+                event = decode_mouse(message, data) if self._macro_enabled else None
 
                 if event is not None:
                     if self._normalizer is not None:
@@ -150,6 +187,19 @@ class HookWorker:
                 )
 
         return api.user32.CallNextHookEx(None, code, message, address)
+
+    @staticmethod
+    def _activity_mouse(activity: ActivityCapture, message: int, data: api.MouseHookData) -> None:
+        if message == api.WM_MOUSEMOVE:
+            kind, delta = MOVE, 0
+        elif message in (api.WM_LBUTTONDOWN, api.WM_RBUTTONDOWN, api.WM_MBUTTONDOWN,
+                         api.WM_XBUTTONDOWN):
+            kind, delta = CLICK, 1
+        elif message in (api.WM_MOUSEWHEEL, api.WM_MOUSEHWHEEL):
+            kind, delta = SCROLL, ctypes.c_short(data.mouseData >> 16).value
+        else:
+            return
+        activity.input(win32gui.GetForegroundWindow(), kind, data.pt.x, data.pt.y, delta)
 
     def _run(self) -> None:
         keyboard_hook = None

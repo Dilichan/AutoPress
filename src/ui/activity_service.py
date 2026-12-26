@@ -1,0 +1,125 @@
+import json
+from concurrent.futures import Future
+from datetime import datetime, timedelta
+from pathlib import Path
+from time import monotonic
+
+from src.backends.desktop_context import DesktopContext
+from src.backends.hook_worker import HookWorker
+from src.backends.monitors import enumerate_monitors
+from src.core.activity import MONITORS, ActivityCapture, ActivityRow, local_millis
+from src.storage.activity import ActivityStore
+from src.storage.settings import ActivitySettings
+
+
+class ActivityService:
+    def __init__(self, path: Path, hooks: HookWorker, desktop: DesktopContext) -> None:
+        self.store = ActivityStore(path)
+        self.capture = ActivityCapture()
+        self.settings = ActivitySettings()
+        self.hooks, self.desktop = hooks, desktop
+        self.status = "Выключена"
+        self._rows: list[ActivityRow] = []
+        self._write: Future[None] | None = None
+        self._day = ""
+        self._geometry = ""
+        self._flush_at = 0.0
+        self._check_geometry_at = 0.0
+        self._exclusions: frozenset[str] = frozenset()
+        self._io_failed = False
+
+    def configure(self, settings: ActivitySettings) -> None:
+        if self.settings == settings:
+            return
+        self.suspend()
+        retention_changed = settings.retention_days != self.settings.retention_days
+        self.settings = settings.model_copy(deep=True)
+        self._exclusions = frozenset(name.casefold() for name in settings.exclusions)
+        self._io_failed = False
+        if retention_changed and self.store.path.exists():
+            self._prune(datetime.now().astimezone())
+
+    def _prune(self, wall: datetime) -> None:
+        cutoff = wall.date() - timedelta(days=self.settings.retention_days - 1)
+        self.store.purge(cutoff.isoformat(), older=True)
+
+    def tick(self, allowed: bool) -> None:
+        if self._write is not None and self._write.done():
+            if self._write.exception() is not None:
+                self._io_failed = True
+            self._write = None
+        if not self.settings.enabled or self.settings.paused or not allowed or self._io_failed:
+            self.suspend()
+            if self._io_failed:
+                self.status = "Запись остановлена: хранилище недоступно"
+            elif self.settings.enabled:
+                self.status = "Приостановлена"
+            else:
+                self.status = "Выключена"
+            return
+        if self.hooks.activity is not self.capture or not self.hooks.is_running:
+            if self.hooks.activity is self.capture and self.hooks.error is not None:
+                self._io_failed = True
+                self.status = "Перехват Windows недоступен"
+                return
+            try:
+                self.hooks.set_activity(self.capture)
+            except (OSError, RuntimeError, TimeoutError):
+                self.status = "Перехват Windows недоступен"
+                self._io_failed = True
+                return
+        wall, now = datetime.now().astimezone(), monotonic()
+        focus = self.desktop.current
+        if focus is not None and focus.executable.casefold() in self._exclusions:
+            focus = None
+        self.status = "Идёт запись" if focus is not None else "Ожидание внешнего окна"
+        self._rows.extend(self.capture.sample(focus, wall, now))
+        day = wall.date().isoformat()
+        if day != self._day:
+            self._day, self._geometry = day, ""
+            self._prune(wall)
+        if focus is not None and now >= self._check_geometry_at:
+            self._check_geometry_at = now + 1
+            try:
+                geometry = json.dumps(
+                    [[m.x, m.y, m.width, m.height] for m in enumerate_monitors()],
+                    separators=(",", ":"),
+                )
+            except OSError:
+                geometry = ""
+            if geometry and geometry != self._geometry:
+                self._geometry = geometry
+                self._rows.append(ActivityRow(day, local_millis(wall), MONITORS, label=geometry))
+        if now >= self._flush_at or len(self._rows) >= 1000:
+            self.flush()
+            self._flush_at = now + 1
+
+    def flush(self) -> None:
+        if self._rows and self._write is None:
+            self._write = self.store.append(self._rows)
+            self._rows = []
+        elif len(self._rows) > 4000:
+            self._rows.clear()
+            self._io_failed = True
+
+    def suspend(self) -> None:
+        self.capture.pause()
+        if self.hooks.activity is self.capture:
+            try:
+                self.hooks.set_activity(None)
+            except (OSError, RuntimeError, TimeoutError):
+                self._io_failed = True
+        self.flush()
+
+    def delete(self, day: str | None) -> Future[None]:
+        self.capture.pause()
+        self._rows = [row for row in self._rows if day is not None and row.day != day]
+        self._geometry = ""
+        return self.store.purge(day)
+
+    def close(self) -> None:
+        self.suspend()
+        if self._rows:
+            self.store.append(self._rows)
+            self._rows = []
+        self.store.close()

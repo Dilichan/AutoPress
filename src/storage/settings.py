@@ -23,6 +23,13 @@ class KeyTimerSettings(BaseModel):
     hide_on_start: bool = True
 
 
+class ActivitySettings(BaseModel):
+    enabled: bool = False
+    paused: bool = False
+    retention_days: int = Field(default=14, ge=1, le=90)
+    exclusions: list[str] = Field(default_factory=list, max_length=100)
+
+
 class AppSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -36,6 +43,7 @@ class AppSettings(BaseModel):
     auto_check_updates: bool = True
     key_timer: KeyTimerSettings = Field(default_factory=KeyTimerSettings)
     fps_monitor_enabled: bool = True
+    activity: ActivitySettings = Field(default_factory=ActivitySettings)
 
 
 class SettingsStorage:
