@@ -105,7 +105,8 @@ def main() -> int:
 
     pending_confirmation = confirmation_transaction(sys.argv[1:])
     update_session = UpdateSession()
-    update_available = packaged and pending_confirmation is None and update_session.start()
+    update_available = packaged and pending_confirmation is None
+    can_update_in_place = update_available and protected_installation and update_session.start()
 
     update_manager = UpdateManager(
         current_version=APP_VERSION,
@@ -117,7 +118,8 @@ def main() -> int:
     update_controller = UpdateController(
         APP_VERSION,
         root / "updates",
-        allow_download=update_available and protected_installation,
+        allow_download=can_update_in_place,
+        portable=not protected_installation,
     )
 
     overlay = Overlay(settings.overlay)

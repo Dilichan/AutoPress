@@ -1,13 +1,17 @@
 import logging
+from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QCoreApplication, QObject, QTimer
+from PySide6.QtCore import QCoreApplication, QObject, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices
 
 from src.ui.update_dialog import UpdateDialog
 from src.updates.download_manager import DownloadManager
+from src.updates.github_client import DOWNLOAD_URL
 from src.updates.install_request import request_installation
 from src.updates.lifecycle import discard_update
 from src.updates.models import ReleaseInfo
+from src.updates.versioning import parse_version
 
 logger = logging.getLogger("autopress.updates")
 
@@ -18,11 +22,16 @@ class UpdateController(QObject):
         current_version: str,
         directory: Path,
         allow_download: bool = False,
+        *,
+        portable: bool = False,
+        install_application: Callable[[], None] | None = None,
     ) -> None:
         super().__init__()
 
         self.current_version = current_version
         self.allow_download = allow_download
+        self.portable = portable
+        self.install_application = install_application
 
         self.manager = DownloadManager(
             current_version,
@@ -57,6 +66,9 @@ class UpdateController(QObject):
         self.dialog = dialog
 
         dialog.update_button.clicked.connect(self.handle_update_action)
+        if self.portable:
+            dialog.set_portable(self.install_application is not None)
+            dialog.install_button.clicked.connect(self.open_installation)
         dialog.finished.connect(self.finish_dialog)
 
         dialog.show()
@@ -64,6 +76,20 @@ class UpdateController(QObject):
         dialog.activateWindow()
 
         return True
+
+    def open_installation(self) -> None:
+        if self.dialog is not None and self.install_application is not None:
+            self.dialog.accept()
+            self.install_application()
+
+    def open_portable_download(self, dialog: UpdateDialog) -> None:
+        version = ".".join(map(str, parse_version(dialog.release.version)))
+        url = dialog.release.executable.url
+        allowed = {f"{DOWNLOAD_URL}/{tag}/AutoPress.exe" for tag in (version, f"v{version}")}
+        if url in allowed and QDesktopServices.openUrl(QUrl(url)):
+            dialog.accept()
+        else:
+            dialog.status.setText("Не удалось открыть скачивание с официальной страницы AutoPress.")
 
     def start_download(self) -> None:
         dialog = self.dialog
@@ -170,7 +196,9 @@ class UpdateController(QObject):
         self.discard_downloaded()
 
     def handle_update_action(self) -> None:
-        if self.downloaded_path is not None:
+        if self.portable and self.dialog is not None:
+            self.open_portable_download(self.dialog)
+        elif self.downloaded_path is not None:
             self.start_installation()
         else:
             self.start_download()
