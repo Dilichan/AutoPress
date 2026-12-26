@@ -80,8 +80,8 @@ class SingleInstance:
         self._lock = QLockFile(str(root / "application.lock"))
         self._lock.setStaleLockTime(0)
 
-    def acquire(self) -> bool:
-        return self._lock.tryLock(0)
+    def acquire(self, timeout_ms: int = 0) -> bool:
+        return self._lock.tryLock(timeout_ms)
 
     def release(self) -> None:
         self._lock.unlock()

@@ -7,7 +7,7 @@ from src.updates.install_files import backup_name, staged_name
 from src.updates.install_identity import verify_install_identity
 from src.updates.install_target import (
     open_install_directory,
-    validate_install_handle,
+    validate_install_binary,
 )
 from src.updates.install_verification import verify_transaction_package
 from src.updates.mutex import update_mutex
@@ -84,7 +84,7 @@ def replace_prepared_files(
                         existing=True,
                     ) as staged:
                         handle = msvcrt.get_osfhandle(staged.fileno())
-                        validate_file_handle(handle)
+                        validate_install_binary(handle)
 
                         verify_digest(
                             calculate_digest(staged),
@@ -97,7 +97,7 @@ def replace_prepared_files(
                             existing=True,
                             read_only=True,
                         ) as original:
-                            validate_file_handle(msvcrt.get_osfhandle(original.fileno()))
+                            validate_install_binary(msvcrt.get_osfhandle(original.fileno()))
                             verify_digest(
                                 calculate_digest(original),
                                 transaction.original,
@@ -134,7 +134,7 @@ def replace_prepared_files(
                     existing=True,
                     read_only=True,
                 ) as installed:
-                    validate_install_handle(msvcrt.get_osfhandle(installed.fileno()))
+                    validate_install_binary(msvcrt.get_osfhandle(installed.fileno()))
                     verify_digest(
                         calculate_digest(installed),
                         transaction.replacement,

@@ -10,6 +10,8 @@ import win32security
 FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
 
 SECURITY_SDDL = "O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
+USERS_SID = "S-1-5-32-545"
+USERS_READ_EXECUTE = ntsecuritycon.FILE_GENERIC_READ | ntsecuritycon.FILE_GENERIC_EXECUTE
 
 
 class UpdateSecurityError(RuntimeError):
@@ -63,7 +65,7 @@ def validate_directory_acl(path: Path) -> None:
     validate_security_descriptor(descriptor)
 
 
-def validate_security_descriptor(descriptor: Any) -> None:
+def validate_security_descriptor(descriptor: Any, *, allow_users_execute: bool = False) -> None:
     owner = win32security.ConvertSidToStringSid(descriptor.GetSecurityDescriptorOwner())
 
     if owner not in trusted_sids():
@@ -75,8 +77,11 @@ def validate_security_descriptor(descriptor: Any) -> None:
         raise UpdateSecurityError("Directory ACL is not protected")
 
     dacl = descriptor.GetSecurityDescriptorDacl()
+    permissions = dict.fromkeys(trusted_sids(), ntsecuritycon.FILE_ALL_ACCESS)
+    if allow_users_execute:
+        permissions[USERS_SID] = USERS_READ_EXECUTE
 
-    if dacl is None or dacl.GetAceCount() != 2:
+    if dacl is None or dacl.GetAceCount() != len(permissions):
         raise UpdateSecurityError("Unexpected directory ACL")
 
     found = set()
@@ -94,15 +99,14 @@ def validate_security_descriptor(descriptor: Any) -> None:
 
         if (
             ace_type != win32security.ACCESS_ALLOWED_ACE_TYPE
-            or identity not in trusted_sids()
-            or mask != ntsecuritycon.FILE_ALL_ACCESS
+            or normalize_access_mask(mask) != permissions.get(identity)
             or flags != (win32con.OBJECT_INHERIT_ACE | win32con.CONTAINER_INHERIT_ACE)
         ):
             raise UpdateSecurityError("Unexpected access rule")
 
         found.add(identity)
 
-    if found != trusted_sids():
+    if found != permissions.keys():
         raise UpdateSecurityError("Missing trusted access rules")
 
 
@@ -362,6 +366,7 @@ def validate_directory_handle(
     handle: int,
     *,
     strict: bool = True,
+    allow_users_execute: bool = False,
 ) -> None:
     import win32file
 
@@ -380,13 +385,17 @@ def validate_directory_handle(
     )
 
     if strict:
-        validate_security_descriptor(descriptor)
+        validate_security_descriptor(descriptor, allow_users_execute=allow_users_execute)
     else:
         validate_parent_descriptor(descriptor)
 
 
 def ensure_relative_directory(
-    parent_handle: int, name: str, *, allow_write_sharing: bool = False
+    parent_handle: int,
+    name: str,
+    *,
+    allow_write_sharing: bool = False,
+    allow_users_execute: bool = False,
 ) -> int:
     from src.updates.native_fs import (
         close_native_handle,
@@ -397,10 +406,11 @@ def ensure_relative_directory(
     require_elevation()
 
     try:
+        sddl = SECURITY_SDDL + ("(A;OICI;GRGX;;;BU)" if allow_users_execute else "")
         handle = create_relative_directory(
             parent_handle,
             name,
-            SECURITY_SDDL,
+            sddl,
             allow_write_sharing=allow_write_sharing,
         )
     except OSError as error:
@@ -412,7 +422,7 @@ def ensure_relative_directory(
         )
 
     try:
-        validate_directory_handle(handle)
+        validate_directory_handle(handle, allow_users_execute=allow_users_execute)
     except BaseException:
         close_native_handle(handle)
         raise
@@ -473,7 +483,7 @@ def open_update_storage(*, updater_write_sharing: bool = False):
     return storage()
 
 
-def validate_file_handle(handle: int) -> None:
+def validate_file_handle(handle: int, *, allow_users_execute: bool = False) -> None:
     import win32file
 
     information = win32file.GetFileInformationByHandle(handle)
@@ -500,10 +510,13 @@ def validate_file_handle(handle: int) -> None:
         raise UpdateSecurityError("Untrusted file owner")
 
     dacl = descriptor.GetSecurityDescriptorDacl()
-
-    if dacl is None or dacl.GetAceCount() != 2:
+    counts = (2, 3) if allow_users_execute else (2,)
+    if dacl is None or dacl.GetAceCount() not in counts:
         raise UpdateSecurityError("Unexpected file ACL")
 
+    permissions = dict.fromkeys(trusted_sids(), ntsecuritycon.FILE_ALL_ACCESS)
+    if dacl.GetAceCount() == 3:
+        permissions[USERS_SID] = USERS_READ_EXECUTE
     found = set()
 
     for index in range(dacl.GetAceCount()):
@@ -522,13 +535,12 @@ def validate_file_handle(handle: int) -> None:
 
         if (
             ace_type != win32security.ACCESS_ALLOWED_ACE_TYPE
-            or identity not in trusted_sids()
-            or normalize_access_mask(mask) != ntsecuritycon.FILE_ALL_ACCESS
+            or normalize_access_mask(mask) != permissions.get(identity)
             or flags & win32con.INHERIT_ONLY_ACE
         ):
             raise UpdateSecurityError("Unsafe file permissions")
 
         found.add(identity)
 
-    if found != trusted_sids():
+    if found != permissions.keys():
         raise UpdateSecurityError("Missing trusted file permissions")

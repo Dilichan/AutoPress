@@ -1,6 +1,7 @@
 import platform
 import signal
 import sys
+from pathlib import Path
 from time import monotonic, sleep
 
 from PySide6.QtCore import QTimer
@@ -34,6 +35,8 @@ from src.ui.scenario_overlay_manager import ScenarioOverlayManager
 from src.ui.settings_dialog import SettingsDialog
 from src.ui.tray import ApplicationTray
 from src.ui.update_controller import UpdateController
+from src.updates.first_install import INSTALLED_LAUNCH, managed_executable
+from src.updates.helper_ready import signal_ready
 from src.updates.install_target import supports_self_update
 from src.updates.manager import UpdateManager
 from src.updates.session import UpdateSession
@@ -46,11 +49,25 @@ def main() -> int:
     app.setApplicationVersion(APP_VERSION)
     app.setQuitOnLastWindowClosed(False)
 
+    arguments = sys.argv[1:]
+    handoff = bool(arguments and arguments[0] == INSTALLED_LAUNCH)
+    if handoff:
+        try:
+            if (
+                len(arguments) != 2
+                or Path(sys.executable) != managed_executable()
+                or not supports_self_update()
+            ):
+                return 2
+            signal_ready(arguments[1])
+        except Exception:
+            return 2
+
     root = application_root()
 
     instance = SingleInstance(root)
 
-    if not instance.acquire():
+    if not instance.acquire(30_000 if handoff else 0):
         QMessageBox.information(
             None,
             "AutoPress",

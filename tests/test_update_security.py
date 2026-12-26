@@ -22,6 +22,18 @@ def test_secure_descriptor() -> None:
     validate_security_descriptor(descriptor(SECURITY_SDDL))
 
 
+def test_managed_directory_permissions_allow_read_and_execute_only() -> None:
+    public_read = descriptor(SECURITY_SDDL + "(A;OICI;GRGX;;;BU)")
+    validate_security_descriptor(public_read, allow_users_execute=True)
+
+    with pytest.raises(UpdateSecurityError):
+        validate_security_descriptor(public_read)
+
+    user_write = descriptor(SECURITY_SDDL + "(A;OICI;GRGWGX;;;BU)")
+    with pytest.raises(UpdateSecurityError):
+        validate_security_descriptor(user_write, allow_users_execute=True)
+
+
 @pytest.mark.parametrize(
     "sddl",
     [
@@ -151,7 +163,7 @@ def test_ensure_relative_directory_creates(monkeypatch, allow_write_sharing: boo
     create.assert_called_once_with(
         100, "updates", security.SECURITY_SDDL, allow_write_sharing=allow_write_sharing
     )
-    validate.assert_called_once_with(123)
+    validate.assert_called_once_with(123, allow_users_execute=False)
 
 
 @pytest.mark.parametrize("error_code", [80, 183])
@@ -179,7 +191,7 @@ def test_ensure_relative_directory_existing(
     )
 
     open_directory.assert_called_once_with(100, "updates", allow_write_sharing=allow_write_sharing)
-    validate.assert_called_once_with(123)
+    validate.assert_called_once_with(123, allow_users_execute=False)
 
 
 @pytest.mark.parametrize("error_code", [5, 4395])

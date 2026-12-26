@@ -16,7 +16,7 @@ from src.updates.install_identity import (
 )
 from src.updates.install_target import (
     open_install_directory,
-    validate_install_handle,
+    validate_install_binary,
 )
 from src.updates.lifecycle import open_verified_update
 from src.updates.mutex import update_mutex
@@ -71,7 +71,7 @@ def prepare_installation(
                         read_only=True,
                     ) as original:
                         handle = msvcrt.get_osfhandle(original.fileno())
-                        validate_install_handle(handle)
+                        validate_install_binary(handle)
 
                         information = win32file.GetFileInformationByHandle(handle)
 
@@ -110,6 +110,7 @@ def prepare_installation(
                             staged_name(transaction.transaction_id),
                             replacement,
                             expected,
+                            validate=validate_install_binary,
                         )
 
                         verify_install_identity(parent, identity)

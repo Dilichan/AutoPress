@@ -1,12 +1,18 @@
+import sys
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
+from pathlib import Path
 from typing import Any, cast
 
 import win32con
+import win32file
 import win32security
 
 from src.updates.security import (
     UpdateSecurityError,
     normalize_access_mask,
     trusted_sids,
+    validate_file_handle,
     validate_parent_descriptor,
 )
 
@@ -67,12 +73,10 @@ def validate_install_handle(handle: int) -> None:
     validate_install_descriptor(descriptor)
 
 
-def open_install_directory(path, *, allow_write_sharing: bool = False):
-    from contextlib import ExitStack, contextmanager
-    from pathlib import Path
-
-    import win32file
-
+@contextmanager
+def open_protected_directory(
+    path: Path, *, allow_write_sharing: bool = False
+) -> Iterator[int]:
     from src.updates.native_fs import (
         close_native_handle,
         open_relative_directory,
@@ -84,60 +88,54 @@ def open_install_directory(path, *, allow_write_sharing: bool = False):
         validate_directory_handle,
     )
 
-    @contextmanager
-    def directory():
-        require_elevation()
+    require_elevation()
+    if not path.is_absolute() or path.drive.startswith("\\") or len(path.parts) < 2:
+        raise UpdateSecurityError("Invalid installation directory")
 
-        executable = Path(path)
+    components = path.parts[1:]
+    for component in components:
+        validate_component(component)
+    if win32file.GetDriveType(path.anchor) != 3:
+        raise UpdateSecurityError("Installation requires a fixed local drive")
 
-        if (
-            not executable.is_absolute()
-            or executable.drive.startswith("\\")
-            or ".." in executable.parts
-            or executable.name.lower() != "autopress.exe"
-            or len(executable.parts) < 3
-        ):
-            raise UpdateSecurityError("Invalid installation path")
+    with ExitStack() as stack:
+        volume = win32file.CreateFile(
+            path.anchor,
+            win32con.GENERIC_READ,
+            win32con.FILE_SHARE_READ,
+            None,
+            win32con.OPEN_EXISTING,
+            win32con.FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+            None,
+        )
+        stack.callback(volume.Close)
+        parent = int(volume)
+        validate_directory_handle(parent, strict=False)
 
-        for component in executable.parts[1:]:
-            validate_component(component)
-
-        if win32file.GetDriveType(executable.anchor) != 3:
-            raise UpdateSecurityError("Installation requires a fixed local drive")
-
-        with ExitStack() as stack:
-            volume = win32file.CreateFile(
-                executable.anchor,
-                win32con.GENERIC_READ,
-                win32con.FILE_SHARE_READ,
-                None,
-                win32con.OPEN_EXISTING,
-                win32con.FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
-                None,
+        for index, component in enumerate(components):
+            parent = open_relative_directory(
+                parent,
+                component,
+                allow_write_sharing=(allow_write_sharing and index == len(components) - 1),
             )
-
-            stack.callback(volume.Close)
-
-            parent = int(volume)
+            stack.callback(close_native_handle, parent)
             validate_directory_handle(parent, strict=False)
+            validate_install_handle(parent)
 
-            components = executable.parent.parts[1:]
+        yield parent
 
-            for index, component in enumerate(components):
-                parent = open_relative_directory(
-                    parent,
-                    component,
-                    allow_write_sharing=(allow_write_sharing and index == len(components) - 1),
-                )
 
-                stack.callback(close_native_handle, parent)
+@contextmanager
+def open_install_directory(path: Path, *, allow_write_sharing: bool = False) -> Iterator[int]:
+    executable = Path(path)
+    if executable.name.lower() != "autopress.exe" or len(executable.parts) < 3:
+        raise UpdateSecurityError("Invalid installation path")
+    with open_protected_directory(executable.parent, allow_write_sharing=allow_write_sharing) as fd:
+        yield fd
 
-                validate_directory_handle(parent, strict=False)
-                validate_install_handle(parent)
 
-            yield parent
-
-    return directory()
+def validate_install_binary(handle: int) -> None:
+    validate_file_handle(handle, allow_users_execute=True)
 
 
 def open_install_executable(parent: int):
@@ -198,17 +196,13 @@ def open_install_target(path):
 
 def supports_self_update() -> bool:
     import logging
-    import sys
-    from pathlib import Path
-
-    from src.updates.security import validate_file_handle
 
     if not getattr(sys, "frozen", False):
         return False
 
     try:
         with open_install_target(Path(sys.executable)) as (_, handle):
-            validate_file_handle(handle)
+            validate_install_binary(handle)
 
         return True
 

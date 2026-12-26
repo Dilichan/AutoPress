@@ -8,7 +8,7 @@ from src.updates.file_copy import calculate_digest
 from src.updates.install_files import backup_name
 from src.updates.install_identity import verify_install_identity
 from src.updates.install_replace import verify_digest
-from src.updates.install_target import open_install_directory
+from src.updates.install_target import open_install_directory, validate_install_binary
 from src.updates.install_verification import verify_transaction_package
 from src.updates.mutex import update_mutex
 from src.updates.native_fs import open_relative_binary_file
@@ -64,7 +64,7 @@ def launch_update_helper(
                     existing=True,
                     read_only=True,
                 ) as original:
-                    validate_file_handle(msvcrt.get_osfhandle(original.fileno()))
+                    validate_install_binary(msvcrt.get_osfhandle(original.fileno()))
                     verify_digest(
                         calculate_digest(original),
                         transaction.original,

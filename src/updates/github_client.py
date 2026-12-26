@@ -8,7 +8,8 @@ from src.updates.transport import open_request
 from src.updates.versioning import is_newer, parse_version
 
 REPOSITORY = "Dilichan/AutoPress"
-API_URL = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
+RELEASES_API = f"https://api.github.com/repos/{REPOSITORY}/releases"
+API_URL = f"{RELEASES_API}/latest"
 DOWNLOAD_URL = f"https://github.com/{REPOSITORY}/releases/download"
 
 TIMEOUT = 10
@@ -18,7 +19,7 @@ MAX_EXECUTABLE_SIZE = 200 * 1024 * 1024
 
 def parse_release(
     payload: dict,
-    current_version: str,
+    current_version: str | None,
 ) -> ReleaseInfo | None:
     if payload.get("draft") is not False:
         return None
@@ -33,7 +34,7 @@ def parse_release(
 
     version = ".".join(str(part) for part in parse_version(tag))
 
-    if not is_newer(version, current_version):
+    if current_version is not None and not is_newer(version, current_version):
         return None
 
     assets: dict[str, ReleaseAsset] = {}
@@ -80,8 +81,21 @@ def parse_release(
 
 class GitHubClient:
     def check(self, current_version: str) -> ReleaseInfo | None:
+        payload = self._fetch(API_URL, current_version)
+        return parse_release(payload, current_version) if payload is not None else None
+
+    def get_installation_release(self, version: str) -> ReleaseInfo:
+        stable_version = ".".join(map(str, parse_version(version)))
+        url = f"{RELEASES_API}/tags/v{stable_version}"
+        payload = self._fetch(url, stable_version)
+        release = parse_release(payload, None) if payload is not None else None
+        if release is None or release.version != stable_version:
+            raise ValueError("The signed stable release for this version is unavailable")
+        return release
+
+    def _fetch(self, url: str, current_version: str) -> dict | None:
         request = Request(
-            API_URL,
+            url,
             headers={
                 "Accept": "application/vnd.github+json",
                 "User-Agent": f"AutoPress/{current_version}",
@@ -104,4 +118,4 @@ class GitHubClient:
         if not isinstance(payload, dict):
             raise ValueError("Invalid GitHub response")
 
-        return parse_release(payload, current_version)
+        return payload
