@@ -8,6 +8,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
 from src.backends.autostart import AutostartManager
+from src.backends.desktop_context import DesktopContext
 from src.backends.emergency import EmergencyMonitor
 from src.backends.hotkey_manager import HotkeyManager
 from src.core.controller import ApplicationController
@@ -23,8 +24,10 @@ from src.core.runtime import (
     install_native_diagnostics,
 )
 from src.core.state import AppState
-from src.storage.settings import AppSettings, SettingsStorage
+from src.storage.settings import AppSettings, KeyTimerSettings, SettingsStorage
+from src.ui.desktop_events import DesktopEvents
 from src.ui.installation_controller import InstallationController
+from src.ui.key_timer import KeyTimerController
 from src.ui.macro_library import MacroLibrary
 from src.ui.overlay import Overlay
 from src.ui.overlay_configurator import OverlayConfigurator
@@ -279,6 +282,7 @@ def main() -> int:
     def emergency_stop(source: str = "Hotkey or tray") -> None:
         nonlocal return_to_settings
         return_to_settings = False
+        key_timer.cancel()
 
         try:
             if settings_dialog is not None:
@@ -442,6 +446,9 @@ def main() -> int:
 
     def handle_hotkey(action: HotkeyAction) -> None:
         try:
+            if action == HotkeyAction.CANCEL_KEY_TIMER:
+                key_timer.cancel()
+                return
             if settings_dialog is not None:
                 if action == HotkeyAction.OVERLAY_SETTINGS:
                     settings_dialog.reject()
@@ -515,6 +522,10 @@ def main() -> int:
                 open_library()
                 return
 
+            if action == HotkeyAction.KEY_TIMER and controller.state == AppState.IDLE:
+                key_timer.open()
+                return
+
             if action == HotkeyAction.SCENARIO_VISIBILITY:
                 if controller.state not in (
                     AppState.IDLE,
@@ -544,6 +555,7 @@ def main() -> int:
 
             if action == HotkeyAction.RECORD:
                 if controller.state == AppState.IDLE:
+                    key_timer.cancel()
                     scenario_overlay.hide()
                     controller.start_recording()
                     emergency.start()
@@ -559,6 +571,7 @@ def main() -> int:
 
             elif action in (HotkeyAction.PLAY, HotkeyAction.PLAY_EXACT):
                 if controller.state == AppState.IDLE:
+                    key_timer.cancel()
                     restore_selection()
                     mode = (
                         PlaybackMode.EXACT
@@ -596,6 +609,40 @@ def main() -> int:
         handle_hotkey,
         root / "recordings",
     )
+    desktop = DesktopContext()
+    desktop.refresh()
+    locked = False
+
+    def save_key_timer(values: KeyTimerSettings) -> None:
+        settings.key_timer = values
+        settings_storage.save(settings)
+
+    key_timer = KeyTimerController(
+        settings.key_timer, desktop,
+        lambda: (controller.state == AppState.IDLE and not locked
+                 and not installation.active and not update_controller.active),
+        save_key_timer, tray.notify,
+    )
+
+    def show_countdown(value: str) -> None:
+        overlay.timer_label.setText(f"Таймер  {value} · F12 / Ctrl+Alt+Esc" if value else "")
+        overlay.timer_label.setVisible(bool(value))
+        tray.cancel_timer.setVisible(bool(value))
+
+    key_timer.changed.connect(show_countdown)
+
+    def desktop_changed(blocked: bool) -> None:
+        nonlocal locked
+        locked = blocked
+        key_timer.cancel()
+        desktop.reset()
+
+    desktop_events = DesktopEvents(int(overlay.winId()), desktop_changed)
+    app.installNativeEventFilter(desktop_events)
+    desktop_timer = QTimer()
+    desktop_timer.setInterval(200)
+    desktop_timer.timeout.connect(desktop.refresh)
+    desktop_timer.start()
     tray.set_installation_actions(
         can_install=installation.can_install, can_remove=installation.can_remove,
     )
@@ -737,6 +784,10 @@ def main() -> int:
         shutting_down = True
         return_to_settings = False
         logger.info("Application shutdown")
+        key_timer.cancel()
+        desktop_timer.stop()
+        app.removeNativeEventFilter(desktop_events)
+        desktop_events.close()
         timer.stop()
         update_timer.stop()
 

@@ -14,6 +14,15 @@ class OverlaySettings(BaseModel):
     visible: bool = True
 
 
+class KeyTimerSettings(BaseModel):
+    hours: int = Field(default=0, ge=0, le=999)
+    minutes: int = Field(default=1, ge=0, le=59)
+    seconds: int = Field(default=60, ge=0, le=99_999_999)
+    seconds_only: bool = False
+    key: str = "Enter"
+    hide_on_start: bool = True
+
+
 class AppSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -25,6 +34,7 @@ class AppSettings(BaseModel):
     time_variation_percent: float = Field(default=0.3, ge=0, le=100)
     scenario_visible: bool = False
     auto_check_updates: bool = True
+    key_timer: KeyTimerSettings = Field(default_factory=KeyTimerSettings)
 
 
 class SettingsStorage:

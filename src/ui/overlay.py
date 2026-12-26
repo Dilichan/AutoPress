@@ -59,6 +59,8 @@ class Overlay(QWidget):
         """)
 
         self.heading = QLabel()
+        self.timer_label = QLabel()
+        self.timer_label.hide()
 
         self.selected_label = QLabel()
         self.selected_label.setTextFormat(Qt.TextFormat.PlainText)
@@ -73,6 +75,7 @@ class Overlay(QWidget):
         content.setSpacing(6)
         content.addWidget(self.heading)
         content.addWidget(self.selected_label)
+        content.addWidget(self.timer_label)
         content.addWidget(self.details)
 
         layout = QVBoxLayout(self)
@@ -221,6 +224,7 @@ class Overlay(QWidget):
                     "Ctrl+B  Воспроизведение\n"
                     "Ctrl+N  Точное воспроизведение\n"
                     "Ctrl+M  Библиотека макросов\n"
+                    "Ctrl+Alt+T  Таймер\n"
                     "Ctrl+Alt+O  Настройки\n"
                     "Ctrl+Alt+H  Скрыть оверлей\n"
                     "Ctrl+Alt+V  Визуализация сценария\n"

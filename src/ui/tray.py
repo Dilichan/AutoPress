@@ -83,6 +83,12 @@ class ApplicationTray(QObject):
         self.library = self.menu.addAction("Библиотека макросов")
         self.library.triggered.connect(lambda: callback(HotkeyAction.MACROS))
 
+        self.timer_action = self.menu.addAction("Таймер (Ctrl+Alt+T)")
+        self.timer_action.triggered.connect(lambda: callback(HotkeyAction.KEY_TIMER))
+        self.cancel_timer = self.menu.addAction("Отменить таймер")
+        self.cancel_timer.setVisible(False)
+        self.cancel_timer.triggered.connect(lambda: callback(HotkeyAction.CANCEL_KEY_TIMER))
+
         self.visibility = self.menu.addAction("Показать / скрыть оверлей")
         self.visibility.triggered.connect(lambda: callback(HotkeyAction.OVERLAY_VISIBILITY))
 
