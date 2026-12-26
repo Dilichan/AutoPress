@@ -76,7 +76,7 @@ def test_cancel_dialog(controller, release):
 
 @pytest.mark.parametrize("official", [True, False])
 def test_portable_download_only_opens_official_asset(qtbot, tmp_path, release, official):
-    controller = UpdateController("0.3.0", tmp_path, portable=True)
+    controller = UpdateController("0.3.0", tmp_path, allow_download=True, portable=True)
     base_url = "https://github.com/Dilichan/AutoPress" if official else "https://example.com"
     url = f"{base_url}/releases/download/v0.4.0/AutoPress.exe"
     release = replace(release, executable=replace(release.executable, url=url))
@@ -92,6 +92,8 @@ def test_portable_download_only_opens_official_asset(qtbot, tmp_path, release, o
             patch("src.ui.update_controller.request_installation") as auto_install,
         ):
             dialog.update_button.click()
+            if not official:
+                controller.start_download()
         auto_download.assert_not_called()
         auto_install.assert_not_called()
         if official:

@@ -24,6 +24,7 @@ from src.core.runtime import (
 )
 from src.core.state import AppState
 from src.storage.settings import AppSettings, SettingsStorage
+from src.ui.installation_controller import InstallationController
 from src.ui.macro_library import MacroLibrary
 from src.ui.overlay import Overlay
 from src.ui.overlay_configurator import OverlayConfigurator
@@ -39,6 +40,7 @@ from src.updates.first_install import INSTALLED_LAUNCH, managed_executable
 from src.updates.helper_ready import signal_ready
 from src.updates.install_target import supports_self_update
 from src.updates.manager import UpdateManager
+from src.updates.removal import REMOVAL_HELPER, RemovalFailed, run_removal_helper
 from src.updates.session import UpdateSession
 from src.version import APP_NAME, APP_VERSION
 
@@ -68,6 +70,8 @@ def main() -> int:
     instance = SingleInstance(root)
 
     if not instance.acquire(30_000 if handoff else 0):
+        if instance.occupied() and not handoff:
+            return 1
         QMessageBox.information(
             None,
             "AutoPress",
@@ -124,6 +128,18 @@ def main() -> int:
     update_session = UpdateSession()
     update_available = packaged and pending_confirmation is None
     can_update_in_place = update_available and protected_installation and update_session.start()
+    managed_installation = False
+    if protected_installation:
+        try:
+            managed_installation = Path(sys.executable) == managed_executable()
+        except Exception:
+            logger.exception("Unable to identify the managed installation path")
+
+    installation = InstallationController(
+        root,
+        can_install=update_available and not protected_installation,
+        can_remove=update_available and managed_installation,
+    )
 
     update_manager = UpdateManager(
         current_version=APP_VERSION,
@@ -137,6 +153,7 @@ def main() -> int:
         root / "updates",
         allow_download=can_update_in_place,
         portable=not protected_installation,
+        install_application=installation.offer if installation.can_install else None,
     )
 
     overlay = Overlay(settings.overlay)
@@ -294,6 +311,19 @@ def main() -> int:
             return
 
         dialog = SettingsDialog(settings)
+        if packaged:
+            dialog.set_installation_state(
+                installed=protected_installation,
+                can_install=installation.can_install,
+                can_remove=installation.can_remove,
+                offer_on_startup=installation.preferences.offer_installation,
+            )
+
+            def change_installation_offer(enabled: bool) -> None:
+                if not installation.set_offer_on_startup(enabled):
+                    dialog.set_installation_preference(installation.preferences.offer_installation)
+
+            dialog.offer_installation_changed.connect(change_installation_offer)
 
         try:
             autostart = AutostartManager()
@@ -402,7 +432,9 @@ def main() -> int:
             overlay.set_state(controller.state)
             tray.set_state(controller.state)
 
-        if accepted and dialog.edit_position:
+        if accepted and dialog.installation_action is not None:
+            handle_hotkey(dialog.installation_action)
+        elif accepted and dialog.edit_position:
             return_to_settings = True
             controller.machine.transition(AppState.CONFIGURING)
             overlay.set_state(AppState.CONFIGURING)
@@ -419,6 +451,11 @@ def main() -> int:
                 elif action == HotkeyAction.EXIT:
                     settings_dialog.reject()
                     app.quit()
+                return
+
+            if installation.active:
+                if action in (HotkeyAction.EMERGENCY_STOP, HotkeyAction.EXIT):
+                    installation.cancel()
                 return
 
             if action == HotkeyAction.EXIT:
@@ -464,6 +501,14 @@ def main() -> int:
             if library is not None:
                 if action == HotkeyAction.MACROS:
                     library.reject()
+                return
+
+            if action in (HotkeyAction.INSTALL_APPLICATION, HotkeyAction.UNINSTALL_APPLICATION):
+                if controller.state == AppState.IDLE:
+                    if action == HotkeyAction.INSTALL_APPLICATION:
+                        installation.offer()
+                    else:
+                        installation.uninstall()
                 return
 
             if action == HotkeyAction.MACROS:
@@ -551,6 +596,9 @@ def main() -> int:
         handle_hotkey,
         root / "recordings",
     )
+    tray.set_installation_actions(
+        can_install=installation.can_install, can_remove=installation.can_remove,
+    )
 
     def poll() -> None:
         nonlocal previous_state
@@ -610,7 +658,11 @@ def main() -> int:
     def poll_updates() -> None:
         nonlocal notified_version
 
-        idle = controller.state == AppState.IDLE and not update_controller.active
+        idle = (
+            controller.state == AppState.IDLE
+            and not update_controller.active
+            and not installation.active
+        )
 
         result = update_manager.poll(idle=idle)
         tray.set_update_busy(update_manager.busy)
@@ -708,6 +760,7 @@ def main() -> int:
 
         update_manager.close()
         update_controller.close()
+        installation.close()
 
         if not update_controller.manager.busy:
             update_session.close()
@@ -750,6 +803,8 @@ def main() -> int:
                     app.exit(2)
 
             QTimer.singleShot(0, confirm_startup)
+        else:
+            QTimer.singleShot(0, lambda: installation.offer_at_startup(arguments))
 
         return app.exec()
     finally:
@@ -760,11 +815,37 @@ def main() -> int:
             instance.release()
 
 
+def uninstall_service(arguments: list[str]) -> int:
+    if len(arguments) != 3 or arguments[0] != REMOVAL_HELPER:
+        return 2
+
+    logger = configure_logging(application_root())
+    try:
+        run_removal_helper(arguments[1], int(arguments[2]))
+    except RemovalFailed:
+        logger.exception("Uninstallation could not finish")
+        app = QApplication(sys.argv)
+        app.setApplicationName(APP_NAME)
+        QMessageBox.warning(None, APP_NAME, "Не удалось удалить AutoPress. Подробности в журнале.")
+        return 2
+    except Exception:
+        logger.exception("Uninstallation helper failed")
+        return 2
+
+    app = QApplication(sys.argv)
+    app.setApplicationName(APP_NAME)
+    QMessageBox.information(None, APP_NAME, "AutoPress удалён. Пользовательские данные сохранены.")
+    return 0
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["--gpu-worker"]:
         from src.rendering.worker import main as gpu_worker_main
 
         sys.exit(gpu_worker_main())
+
+    if REMOVAL_HELPER in sys.argv[1:]:
+        sys.exit(uninstall_service(sys.argv[1:]))
 
     from src.updates.helper_entry import dispatch_update_helper
 

@@ -83,6 +83,9 @@ class SingleInstance:
     def acquire(self, timeout_ms: int = 0) -> bool:
         return self._lock.tryLock(timeout_ms)
 
+    def occupied(self) -> bool:
+        return self._lock.error() == QLockFile.LockError.LockFailedError
+
     def release(self) -> None:
         self._lock.unlock()
 

@@ -6,6 +6,7 @@ from pathlib import Path
 from threading import Event
 from typing import BinaryIO
 from unittest.mock import Mock
+from uuid import uuid4
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -13,8 +14,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from src.updates import first_install, verification
 from src.updates.downloader import DownloadCancelled
 from src.updates.file_copy import FileDigest
+from src.updates.install_target import open_install_target, validate_install_binary
 from src.updates.manifest import UpdateManifest
-from src.updates.security import UpdateSecurityError
+from src.updates.security import UpdateSecurityError, is_elevated
 from src.version import APP_VERSION
 
 
@@ -75,6 +77,20 @@ def test_offline_signed_manifest_and_tampering(tmp_path: Path, monkeypatch: pyte
         first_install.read_installation_manifest(source, Event())
 
 
+def test_offline_without_sidecars_does_not_begin_installation(tmp_path: Path, monkeypatch):
+    open_directory = Mock()
+    client = Mock()
+    client.get_installation_release.side_effect = OSError("offline")
+    monkeypatch.setattr(first_install.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(first_install.sys, "executable", str(tmp_path / "AutoPress.exe"))
+    monkeypatch.setattr(first_install, "GitHubClient", lambda: client)
+    monkeypatch.setattr(first_install, "open_managed_directory", open_directory)
+    with pytest.raises(OSError, match="offline"):
+        first_install.install_and_launch(Event())
+    client.get_installation_release.assert_called_once_with(APP_VERSION)
+    open_directory.assert_not_called()
+
+
 def test_publish_retries_and_never_replaces_different_installation(target: Path, tmp_path: Path):
     source = tmp_path / "AutoPress.exe"
     source.write_bytes(b"approved")
@@ -110,3 +126,23 @@ def test_cancelled_or_modified_copy_can_be_retried(target: Path, tmp_path: Path)
     source.write_bytes(b"approved")
     first_install.publish_initial_installation(1, target, source, expected, cancel)
     assert target.read_bytes() == b"approved"
+
+
+@pytest.mark.skipif(not is_elevated(), reason="requires elevated Program Files access")
+def test_native_installation_and_acl_in_program_files(tmp_path: Path):
+    source = tmp_path / "AutoPress.exe"
+    source.write_bytes(b"test fixture")
+    expected = FileDigest(12, hashlib.sha256(b"test fixture").hexdigest())
+    program_files = first_install.managed_executable().parent.parent
+    directory = program_files / f"AutoPress-test-{uuid4().hex}"
+    target = directory / "AutoPress.exe"
+    try:
+        with first_install.open_managed_directory(target) as parent:
+            first_install.publish_initial_installation(parent, target, source, expected, Event())
+        with open_install_target(target) as (_, handle):
+            validate_install_binary(handle)
+        assert target.read_bytes() == source.read_bytes()
+    finally:
+        target.unlink(missing_ok=True)
+        if directory.exists():
+            directory.rmdir()

@@ -97,6 +97,10 @@ class UpdateController(QObject):
         if dialog is None or self._closed or self.manager.busy:
             return
 
+        if self.portable:
+            self.open_portable_download(dialog)
+            return
+
         if not self.allow_download:
             dialog.set_error(
                 "Скачивание будет доступно после завершения настройки безопасной установки."
