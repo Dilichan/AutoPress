@@ -90,3 +90,37 @@ def test_disable_missing_task(manager, monkeypatch):
     manager.disable()
 
     folder.DeleteTask.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("principal", "trigger_user", "expected"),
+    [
+        ("S-1-5-21-1000", "S-1-5-21-1000", True),
+        ("User", "DESKTOP\\User", True),
+        ("Other", "DESKTOP\\User", False),
+        ("User", "Other", False),
+        ("User", "Unknown", False),
+    ],
+)
+def test_task_matches_account_names_returned_by_scheduler(
+    manager, monkeypatch, principal, trigger_user, expected,
+):
+    def account_sid(system, name):
+        accounts = {"User": manager.sid, "DESKTOP\\User": manager.sid, "Other": "S-1-5-21-1001"}
+        if name not in accounts:
+            raise pywintypes.error(1332, "LookupAccountName", "Account not found")
+        return accounts[name], "DESKTOP", 1
+
+    monkeypatch.setattr("src.backends.autostart.win32security.LookupAccountName", account_sid)
+    monkeypatch.setattr("src.backends.autostart.win32security.ConvertSidToStringSid", str)
+
+    task = Mock()
+    definition = task.Definition
+    definition.Actions.Count = definition.Triggers.Count = 1
+    definition.Actions.Item.return_value = Mock(Type=0, Path=str(manager.executable), Arguments="")
+    definition.Principal.UserId = principal
+    definition.Principal.LogonType = 3
+    definition.Principal.RunLevel = 1
+    definition.Triggers.Item.return_value = Mock(Type=9, UserId=trigger_user, Enabled=True)
+
+    assert manager.matches(task) is expected

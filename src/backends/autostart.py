@@ -63,6 +63,18 @@ class AutostartManager:
 
             raise
 
+    def _matches_account(self, identity: str | None) -> bool:
+        if not identity:
+            return False
+        if identity == self.sid:
+            return True
+
+        try:
+            sid, _, _ = win32security.LookupAccountName(None, identity)
+            return win32security.ConvertSidToStringSid(sid) == self.sid
+        except pywintypes.error:
+            return False
+
     def matches(self, task: Any) -> bool:
         definition = task.Definition
         actions = definition.Actions
@@ -78,11 +90,11 @@ class AutostartManager:
             action.Type == 0
             and Path(action.Path) == self.executable
             and not action.Arguments
-            and definition.Principal.UserId == self.sid
+            and self._matches_account(definition.Principal.UserId)
             and definition.Principal.LogonType == 3
             and definition.Principal.RunLevel == 1
             and trigger.Type == 9
-            and trigger.UserId == self.sid
+            and self._matches_account(trigger.UserId)
             and bool(trigger.Enabled)
         )
 
