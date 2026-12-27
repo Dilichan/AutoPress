@@ -3,7 +3,7 @@ from enum import IntFlag
 from pathlib import Path
 
 from src.backends.autostart import AutostartManager
-from src.backends.installation_shortcuts import desktop_user, shortcut_paths, write_shortcut
+from src.backends.installation_shortcuts import shortcut_paths, write_shortcut
 
 logger = logging.getLogger("autopress.updates")
 
@@ -26,13 +26,12 @@ def apply_installation_options(target: Path, options: InstallationOptions) -> li
     shortcut_options = options & (InstallationOptions.START_MENU | InstallationOptions.DESKTOP)
     if shortcut_options:
         try:
-            with desktop_user():
-                for flag, path in zip(
-                    (InstallationOptions.START_MENU, InstallationOptions.DESKTOP),
-                    shortcut_paths(), strict=True,
-                ):
-                    if shortcut_options & flag:
-                        write_shortcut(path, target)
+            for flag, path in zip(
+                (InstallationOptions.START_MENU, InstallationOptions.DESKTOP),
+                shortcut_paths(), strict=True,
+            ):
+                if shortcut_options & flag:
+                    write_shortcut(path, target)
         except Exception:
             logger.exception("Unable to create requested shortcuts")
             failed.append("ярлыки")

@@ -14,6 +14,7 @@ from src.backends.emergency import EmergencyMonitor
 from src.backends.fps_monitor import FpsMonitor
 from src.backends.hardware_monitor import HardwareMonitor
 from src.backends.hotkey_manager import HotkeyManager
+from src.backends.windows_application import WINDOWS_UNINSTALL, register_windows_application
 from src.core.controller import ApplicationController
 from src.core.hotkeys import HotkeyAction
 from src.core.playback_mode import PlaybackMode
@@ -59,6 +60,7 @@ def main() -> int:
     app.setQuitOnLastWindowClosed(False)
 
     arguments = sys.argv[1:]
+    windows_uninstall = arguments == [WINDOWS_UNINSTALL]
     handoff = bool(arguments and arguments[0] == INSTALLED_LAUNCH)
     install_options = InstallationOptions.NONE
     if handoff:
@@ -81,6 +83,10 @@ def main() -> int:
 
     if not instance.acquire(30_000 if handoff else 0):
         if instance.occupied() and not handoff:
+            if windows_uninstall:
+                QMessageBox.information(
+                    None, APP_NAME, "В открытом AutoPress выберите «Удалить AutoPress» в трее.",
+                )
             return 1
         QMessageBox.information(
             None,
@@ -117,6 +123,30 @@ def main() -> int:
             instance.release()
             return 2
 
+    managed_installation = False
+    if protected_installation:
+        try:
+            managed_installation = Path(sys.executable) == managed_executable()
+        except Exception:
+            logger.exception("Unable to identify the managed installation path")
+
+    if windows_uninstall:
+        installation = InstallationController(
+            root, can_install=False, can_remove=managed_installation,
+        )
+        try:
+            installation.uninstall()
+        finally:
+            installation.close()
+            instance.release()
+        return 0 if managed_installation else 2
+
+    if managed_installation:
+        try:
+            register_windows_application(Path(sys.executable))
+        except OSError:
+            logger.exception("Unable to register AutoPress in Windows")
+
     if install_options and protected_installation:
         failed_options = apply_installation_options(Path(sys.executable), install_options)
         if failed_options:
@@ -146,12 +176,6 @@ def main() -> int:
     update_session = UpdateSession()
     update_available = packaged and pending_confirmation is None
     can_update_in_place = update_available and protected_installation and update_session.start()
-    managed_installation = False
-    if protected_installation:
-        try:
-            managed_installation = Path(sys.executable) == managed_executable()
-        except Exception:
-            logger.exception("Unable to identify the managed installation path")
 
     installation = InstallationController(
         root,

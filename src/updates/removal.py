@@ -12,6 +12,7 @@ import win32file
 
 from src.backends.autostart import remove_installation_tasks
 from src.backends.installation_shortcuts import remove_installation_shortcuts
+from src.backends.windows_application import unregister_windows_application
 from src.updates.executable_wait import wait_for_executable_release
 from src.updates.file_copy import FileDigest, calculate_digest
 from src.updates.first_install import INITIAL_STAGE, managed_executable
@@ -151,6 +152,10 @@ def remove_managed_installation(
                 except Exception:
                     logger.exception("Unable to remove the current user's shortcuts")
                 mark_file_for_deletion(handle)
+        try:
+            unregister_windows_application(target)
+        except OSError:
+            logger.exception("Unable to remove the AutoPress entry from Windows")
 
         try:
             target.parent.rmdir()
