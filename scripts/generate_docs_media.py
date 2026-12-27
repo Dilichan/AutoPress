@@ -4,14 +4,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from PIL import Image
-from PySide6.QtCore import QBuffer, QIODevice
+from PySide6.QtCore import QBuffer, QIODevice, Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QApplication, QWidget
 
 from src.core.events import Macro, MouseMoveEvent
+from src.core.hardware_metrics import HardwareMetric, HardwareReading
 from src.core.monitor_geometry import MonitorGeometry
 from src.core.scenario import Scenario, ScenarioAction
-from src.core.state import AppState
 from src.storage.macros import MacroStorage
 from src.storage.settings import OverlaySettings
 from src.ui.macro_library import MacroLibrary
@@ -54,9 +54,17 @@ def generate_logo() -> None:
 
 
 def generate_overlay() -> None:
-    widget = Overlay(OverlaySettings(opacity=1.0, hints_visible=True))
-    widget.set_selected_macro("Работа с документами")
-    widget.set_state(AppState.IDLE)
+    widget = Overlay(OverlaySettings(opacity=1.0, hints_visible=True, visible=False))
+    widget.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    widget.set_fps("144 FPS")
+    readings = {
+        HardwareMetric.CPU_LOAD: (HardwareReading(None, 24.6),),
+        HardwareMetric.GPU_TEMPERATURE: (HardwareReading(None, 68.2),),
+        HardwareMetric.MEMORY_LOAD: (HardwareReading(None, 38.1),),
+    }
+    widget.set_hardware_metrics(list(readings), readings)
+    widget.settings.visible = True
+    widget.refresh()
     background(capture(widget)).save(OUTPUT / "overlay.png")
     widget.close()
 
