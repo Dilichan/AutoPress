@@ -78,7 +78,7 @@ def header_metrics(
 class HardwareMetricsSettings(QGroupBox):
     changed = Signal()
 
-    def __init__(self, selected: Sequence[Metric], fps_enabled: bool, interval: int) -> None:
+    def __init__(self, selected: Sequence[Metric], fps_enabled: bool, interval: float) -> None:
         super().__init__("Показатели оверлея")
         self._selected: list[Metric] = []
         self._checkboxes: dict[Metric, QCheckBox] = {}
@@ -101,7 +101,7 @@ class HardwareMetricsSettings(QGroupBox):
             choices.addWidget(checkbox, index // 2, index % 2)
         layout.addLayout(choices)
         interval_label = QLabel("Интервал сбора показателей")
-        self.interval = ValueSlider(1, 10, interval, " с")
+        self.interval = ValueSlider(1, 20, interval, " с", scale=2)
         interval_label.setBuddy(self.interval.slider)
         self.interval.slider.setAccessibleName(interval_label.text())
         self.interval.slider.setToolTip(

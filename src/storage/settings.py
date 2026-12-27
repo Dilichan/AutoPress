@@ -39,7 +39,7 @@ class AppSettings(BaseModel):
     key_timer: KeyTimerSettings = Field(default_factory=KeyTimerSettings)
     fps_monitor_enabled: bool = True
     hardware_metrics: list[HardwareMetric] = Field(default_factory=list)
-    hardware_interval_seconds: int = Field(default=1, ge=1, le=10)
+    hardware_interval_seconds: float = Field(default=1, ge=0.5, le=10, multiple_of=0.5)
 
     @model_validator(mode="before")
     @classmethod

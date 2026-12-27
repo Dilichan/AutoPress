@@ -97,7 +97,7 @@ def test_settings_persist_checkbox_click_order(qtbot: QtBot, tmp_path: Path) -> 
     qtbot.addWidget(dialog)
     assert not dialog.hardware_metrics.fps.isChecked()
     assert dialog.hardware_metrics.interval.value() == 1
-    dialog.hardware_metrics.interval.slider.setValue(7)
+    dialog.hardware_metrics.interval.slider.setValue(1)
     scroll = dialog.findChild(QScrollArea)
     assert scroll is not None
     content = scroll.widget()
@@ -122,7 +122,7 @@ def test_settings_persist_checkbox_click_order(qtbot: QtBot, tmp_path: Path) -> 
     reopened = SettingsDialog(storage.load())
     qtbot.addWidget(reopened)
     assert reopened.hardware_metrics.selected == expected
-    assert reopened.hardware_metrics.interval.value() == 7
+    assert reopened.hardware_metrics.interval.value() == 0.5
     assert reopened.hardware_metrics._checkboxes[Metric.CPU_LOAD].text().startswith("3. ")
 
 
