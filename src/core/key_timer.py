@@ -1,4 +1,3 @@
-from collections.abc import Hashable
 from dataclasses import dataclass
 from math import ceil
 
@@ -21,28 +20,24 @@ def format_countdown(seconds: int) -> str:
 
 @dataclass(slots=True)
 class KeyTimer:
-    target: Hashable | None = None
+    active: bool = False
     deadline: float = 0
     last_tick: float = 0
     key: int = 0
 
-    def start(self, seconds: int, key: int, target: Hashable, now: float) -> None:
-        if self.target is not None or not 0 < seconds <= 99_999_999 or key not in KEYS.values():
+    def start(self, seconds: int, key: int, now: float) -> None:
+        if self.active or not 0 < seconds <= 99_999_999 or key not in KEYS.values():
             raise ValueError("Invalid timer configuration")
-        self.target, self.key = target, key
+        self.active, self.key = True, key
         self.deadline, self.last_tick = now + seconds, now
 
     def cancel(self) -> None:
-        self.target = None
+        self.active = False
 
-    def tick(
-        self, now: float, foreground: Hashable | None, *, own_window: bool, safe: bool,
-    ) -> tuple[int, str]:
-        if self.target is None:
+    def tick(self, now: float, *, safe: bool) -> tuple[int, str]:
+        if not self.active:
             return 0, "idle"
-        target = self.target
-        if (not safe or not 0 <= now - self.last_tick <= 2
-                or (not own_window and foreground != target)):
+        if not safe or not 0 <= now - self.last_tick <= 2:
             self.cancel()
             return 0, "cancelled"
         self.last_tick = now
@@ -50,4 +45,4 @@ class KeyTimer:
         if remaining > 0:
             return remaining, "running"
         self.cancel()
-        return 0, "ready" if foreground == target and not own_window else "cancelled"
+        return 0, "ready"

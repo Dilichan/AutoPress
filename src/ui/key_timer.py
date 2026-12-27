@@ -49,8 +49,6 @@ class TimerDialog(QDialog):
         self.hide_on_start = QCheckBox("Скрыть окно после запуска")
         self.hide_on_start.setChecked(settings.hide_on_start)
         layout.addRow(self.hide_on_start)
-        self.target = QLabel()
-        layout.addRow("Окно назначения", self.target)
         self.clock = QLabel("00:00:00")
         self.clock.setStyleSheet("font-size: 28px; font-weight: 600; color: #5d83c3")
         layout.addRow(self.clock)
@@ -106,8 +104,6 @@ class KeyTimerController(QObject):
             self.dialog = TimerDialog(self.settings)
             self.dialog.start.clicked.connect(self.start)
             self.dialog.stop.clicked.connect(self.cancel)
-        target = self.model.target or self.desktop.last_external
-        self.dialog.target.setText(getattr(target, "executable", "Недоступно"))
         self.dialog.show()
         self.dialog.raise_()
         self.dialog.activateWindow()
@@ -116,12 +112,11 @@ class KeyTimerController(QObject):
         if self.dialog is None:
             return
         values = self.dialog.values()
-        target = self.desktop.last_external
         seconds = values.seconds if values.seconds_only else (
             values.hours * 3600 + values.minutes * 60
         )
-        if not seconds or target is None or not self.desktop.interactive() or not self.available():
-            self.notify("Таймер", "Укажите время и сначала активируйте окно назначения.")
+        if not seconds or not self.desktop.interactive() or not self.available():
+            self.notify("Таймер", "Укажите время. Таймер доступен в режиме ожидания AutoPress.")
             return
         try:
             self.save(values)
@@ -129,7 +124,7 @@ class KeyTimerController(QObject):
             self.notify("Таймер", "Не удалось сохранить параметры таймера.")
             return
         self.settings = values
-        self.model.start(seconds, KEYS[values.key], target, monotonic())
+        self.model.start(seconds, KEYS[values.key], monotonic())
         self.dialog.running(True)
         if values.hide_on_start:
             self.dialog.hide()
@@ -152,11 +147,8 @@ class KeyTimerController(QObject):
         self.update_countdown("")
 
     def tick(self) -> None:
-        self.desktop.refresh()
-        target = self.model.target
         remaining, status = self.model.tick(
-            monotonic(), self.desktop.current, own_window=self.desktop.own_window,
-            safe=self.available() and self.desktop.interactive(),
+            monotonic(), safe=self.available() and self.desktop.interactive(),
         )
         if status == "running":
             self.update_countdown(format_countdown(remaining))
@@ -168,10 +160,8 @@ class KeyTimerController(QObject):
                 self.notify("Таймер отменён", "Удерживается выбранная клавиша или модификатор.")
                 return
             key = KeyboardEvent(time=0, vk=vk, scan=0, extended=0x21 <= vk <= 0x2E, pressed=True)
-            self.desktop.refresh()
-            if (self.desktop.current != target or not self.available()
-                    or not self.desktop.interactive()):
-                self.notify("Таймер отменён", "Изменилось окно назначения или состояние Windows.")
+            if not self.available() or not self.desktop.interactive():
+                self.notify("Таймер отменён", "Изменилось состояние Windows или AutoPress.")
                 return
             try:
                 self.backend.tap_key(key)
@@ -180,7 +170,7 @@ class KeyTimerController(QObject):
             else:
                 self.notify("Таймер завершён", f"Отправлена клавиша {self.settings.key}.")
         elif status == "cancelled":
-            self.notify("Таймер отменён", "Изменилось окно назначения или состояние Windows.")
+            self.notify("Таймер отменён", "Изменилось состояние Windows или AutoPress.")
 
     def close(self) -> None:
         self.cancel()
