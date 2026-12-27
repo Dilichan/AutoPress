@@ -22,8 +22,7 @@ def test_wait_for_release(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_modifier_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(keyboard_state, "modifiers_pressed", lambda: True)
 
-    with pytest.raises(TimeoutError):
-        keyboard_state.wait_for_modifier_release(Event(), timeout=0.01)
+    assert not keyboard_state.wait_for_modifier_release(Event(), timeout=0.01)
 
 
 def test_cancel_wait(monkeypatch: pytest.MonkeyPatch) -> None:

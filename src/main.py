@@ -749,7 +749,10 @@ def main() -> int:
         )
         overlay.playback_mode = controller.playback_mode
         overlay.playback_cycle = snapshot.cycle
-        overlay.set_state(current)
+        overlay.set_state(
+            current,
+            playback_waiting=current == AppState.PLAYING and not controller.player.is_playing,
+        )
 
         if current != previous_state:
             tray.set_state(current)

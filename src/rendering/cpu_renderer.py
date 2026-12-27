@@ -12,7 +12,9 @@ from PySide6.QtGui import (
 
 from src.rendering.protocol import RenderRequest, RenderResponse
 
-BATCH_SIZE = 128
+# Smaller paths reduce the cost of Qt's dashed stroker on overlapping segments.
+BATCH_SIZE = 8
+CANCELLATION_CHECK_INTERVAL = 128
 
 
 class RenderCancelled(RuntimeError):
@@ -98,7 +100,7 @@ class CpuRenderer:
         segments = 0
 
         for index, current in enumerate(request.points):
-            if index % BATCH_SIZE == 0:
+            if index % CANCELLATION_CHECK_INTERVAL == 0:
                 self._check_cancelled()
 
             if current == previous:

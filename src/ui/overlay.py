@@ -4,7 +4,7 @@ from math import ceil
 from time import monotonic
 
 from PySide6.QtCore import QEasingCurve, QRect, Qt, QTimer, QVariantAnimation
-from PySide6.QtGui import QKeyEvent, QScreen, QTextDocument
+from PySide6.QtGui import QKeyEvent, QResizeEvent, QScreen, QTextDocument
 from PySide6.QtWidgets import (
     QApplication,
     QHBoxLayout,
@@ -56,6 +56,7 @@ class Overlay(QWidget):
         self.settings_open = False
         self.playback_mode = PlaybackMode.EXACT
         self.playback_cycle = 0
+        self._playback_waiting = False
         self._started = monotonic()
 
         self.setWindowFlags(
@@ -127,11 +128,6 @@ class Overlay(QWidget):
         content.addWidget(self.secondary_hints)
         content.addStretch(1)
         self._content = content
-
-        layout = QVBoxLayout(self)
-        layout.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.panel)
 
         self.setMinimumHeight(1)
         self._target_height = 0
@@ -223,11 +219,16 @@ class Overlay(QWidget):
             )
             self.panel.setStyleSheet(PANEL_STYLE % borders)
 
-    def set_state(self, state: AppState) -> None:
-        if state != self._state:
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        # Let the native window animate below the content's minimum height.
+        self.panel.setGeometry(self.rect())
+
+    def set_state(self, state: AppState, *, playback_waiting: bool = False) -> None:
+        if state != self._state or playback_waiting != self._playback_waiting:
             self._state = state
+            self._playback_waiting = playback_waiting
             self._started = monotonic()
-            self._update_selected_macro_visibility()
 
         self.refresh()
 
@@ -241,7 +242,8 @@ class Overlay(QWidget):
 
     def _update_selected_macro_visibility(self) -> None:
         self.selected_label.setVisible(
-            self._state != AppState.IDLE and bool(self.selected_label.text())
+            bool(self.selected_label.text())
+            and (self._state != AppState.IDLE or self.settings.hints_visible)
         )
 
     def set_fps(self, value: str) -> None:
@@ -375,6 +377,11 @@ class Overlay(QWidget):
             details = "Ctrl+X  Сохранить\nF12  Отменить"
             color = "#f87171"
 
+        elif self._state == AppState.PLAYING and self._playback_waiting:
+            title = "Подготовка воспроизведения"
+            details = "Отпустите Ctrl / Alt / Shift / Win для запуска\nF12  Отменить"
+            color = "#fbbf24"
+
         elif self._state == AppState.PLAYING:
             title = f"PLAY   {self.playback_mode.label}   {timestamp}"
             if self.playback_cycle > 0:
@@ -452,6 +459,7 @@ class Overlay(QWidget):
         self.details.setText(details)
         self.secondary_hints.setText(secondary)
         self.secondary_hints.setVisible(bool(secondary))
+        self._update_selected_macro_visibility()
         self._sync_layout(animate=True)
 
         active = self._state != AppState.IDLE and not self.settings_open

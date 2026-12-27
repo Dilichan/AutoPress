@@ -201,11 +201,14 @@ def test_live_metric_text_keeps_units_and_next_component_in_place(qtbot: QtBot) 
     assert len(positions) == 1
 
 
-def test_overlay_hides_macro_name_while_idle(qtbot: QtBot) -> None:
+def test_overlay_shows_selected_macro_with_expanded_hints(qtbot: QtBot) -> None:
     overlay = Overlay(OverlaySettings())
     qtbot.addWidget(overlay)
     overlay.set_selected_macro("macro-name")
     assert overlay.selected_label.isHidden()
+    overlay.toggle_hints()
+    assert not overlay.selected_label.isHidden()
+    assert overlay.selected_label.text() == "macro-name"
     overlay.toggle_hints()
     assert overlay.selected_label.isHidden()
 
@@ -214,6 +217,9 @@ def test_overlay_hides_macro_name_while_idle(qtbot: QtBot) -> None:
     assert overlay.selected_label.text() == "macro-name"
     overlay.set_state(AppState.IDLE)
     assert overlay.selected_label.isHidden()
+    overlay.toggle_hints()
+    overlay.set_selected_macro(None)
+    assert overlay.selected_label.isHidden()
 
 
 def test_panel_corners_follow_monitor_edges() -> None:
@@ -221,6 +227,17 @@ def test_panel_corners_follow_monitor_edges() -> None:
     assert panel_radii(QRect(-1800, 50, 320, 60), area) == (10, 10, 10, 10)
     assert panel_radii(QRect(-1920, 50, 320, 60), area) == (0, 10, 10, 0)
     assert panel_radii(QRect(-320, 1020, 320, 60), area) == (10, 0, 0, 0)
+
+
+def test_overlay_resizes_below_expanded_content_height(qtbot: QtBot) -> None:
+    overlay = Overlay(OverlaySettings(hints_visible=True))
+    qtbot.addWidget(overlay)
+    overlay.set_selected_macro("macro-name")
+    compact_height = overlay.height() // 2
+    overlay._set_panel_height(compact_height)
+
+    assert overlay.height() == compact_height
+    assert overlay.panel.geometry() == overlay.rect()
 
 
 def test_expanded_hints_use_two_blocks_in_requested_order(qtbot: QtBot) -> None:

@@ -1,11 +1,14 @@
 from collections.abc import Iterator
 
 import pytest
+from PySide6.QtCore import QRect
+from PySide6.QtGui import QPixmap
 from pytestqt.qtbot import QtBot
 
 from src.core.monitor_geometry import MonitorGeometry
-from src.core.scenario import Scenario
+from src.core.scenario import Scenario, ScenarioAction
 from src.core.scenario_geometry import TrajectoryIndex
+from src.rendering.dispatcher import RenderCompletion
 from src.rendering.manager import RenderManager, RenderMode
 from src.rendering.multi_dispatcher import MultiRenderDispatcher
 from src.ui.scenario_overlay import ScenarioOverlay
@@ -52,6 +55,61 @@ def wait_render(qtbot: QtBot, overlay: ScenarioOverlay) -> None:
         lambda: overlay._trajectory_background is not None,
         timeout=5000,
     )
+
+
+def has_visible_pixels(pixmap: QPixmap, area: QRect) -> bool:
+    image = pixmap.toImage()
+    ratio = pixmap.devicePixelRatio()
+    return any(
+        image.pixelColor(x, y).alpha() > 0
+        for x in range(round(area.left() * ratio), round((area.right() + 1) * ratio))
+        for y in range(round(area.top() * ratio), round((area.bottom() + 1) * ratio))
+    )
+
+
+def test_first_scenario_frame_shows_actions_and_trajectory_together(
+    qtbot: QtBot,
+    dispatcher: MultiRenderDispatcher,
+) -> None:
+    overlay = create_overlay(qtbot, dispatcher)
+    scenario = make_scenario()
+    scenario.actions.append(ScenarioAction(1, 0, 0.5, "Enter", (360, 300)))
+    overlay.set_scenario(scenario)
+    overlay._ensure_cache()
+    overlay._render_timer.stop()
+    action_area = overlay._row_regions[0]
+    trajectory_area = QRect(230, 99, 20, 3)
+
+    overlay.set_progress(0)
+    pending = overlay.grab()
+    assert not has_visible_pixels(pending, action_area)
+    assert not has_visible_pixels(pending, trajectory_area)
+
+    overlay._render_timer.start()
+    wait_render(qtbot, overlay)
+    visible = overlay.grab()
+    assert has_visible_pixels(visible, action_area)
+    assert has_visible_pixels(visible, trajectory_area)
+    assert overlay._row_states == [1]
+
+
+def test_failed_trajectory_render_falls_back_to_local_painter(
+    qtbot: QtBot,
+    dispatcher: MultiRenderDispatcher,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    overlay = create_overlay(qtbot, dispatcher)
+    overlay.set_scenario(make_scenario())
+    overlay._ensure_cache()
+    generation = overlay._render_generation
+    assert generation is not None
+    completion = RenderCompletion(generation=generation, error="test render failure")
+    monkeypatch.setattr(dispatcher, "poll", lambda _channel: completion)
+
+    overlay._poll_trajectory()
+
+    assert overlay._render_generation is None
+    assert has_visible_pixels(overlay.grab(), QRect(230, 99, 20, 3))
 
 
 def test_async_image_delivery(

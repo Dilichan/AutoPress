@@ -51,7 +51,11 @@ def wait_for_modifier_release(
             waiting = True
 
         if monotonic() >= deadline:
-            raise TimeoutError(f"Keyboard modifiers are still pressed: {pressed_modifiers()}")
+            logger.info(
+                "Playback start cancelled: modifiers are still pressed: %s",
+                pressed_modifiers(),
+            )
+            return False
 
         if cancel.wait(0.005):
             return False

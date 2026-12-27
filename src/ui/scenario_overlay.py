@@ -149,20 +149,18 @@ class ScenarioOverlay(QWidget):
                 "Trajectory rendering failed: %s",
                 completion.error,
             )
-            return
-
-        response = completion.result.response
-
-        image = QImage(
-            response.pixels,
-            response.width,
-            response.height,
-            response.width * 4,
-            QImage.Format.Format_RGBA8888_Premultiplied,
-        ).copy()
-
-        image.setDevicePixelRatio(self._render_ratio)
-        self._trajectory_background = QPixmap.fromImage(image)
+            self._trajectory_background = self._render_local_trajectory(self._render_ratio)
+        else:
+            response = completion.result.response
+            image = QImage(
+                response.pixels,
+                response.width,
+                response.height,
+                response.width * 4,
+                QImage.Format.Format_RGBA8888_Premultiplied,
+            ).copy()
+            image.setDevicePixelRatio(self._render_ratio)
+            self._trajectory_background = QPixmap.fromImage(image)
         self.update()
 
     def set_monitor(self, monitor: MonitorGeometry) -> None:
@@ -248,7 +246,7 @@ class ScenarioOverlay(QWidget):
             action, _, _ = self._rows[row]
             self._row_states[row] = action.completed_count(event_index)
 
-        if changed:
+        if changed and self._render_generation is None:
             region = QRegion()
 
             for row in changed:
@@ -308,23 +306,8 @@ class ScenarioOverlay(QWidget):
                 logger.exception("Failed to submit trajectory")
                 self._render_timer.stop()
                 self._render_generation = None
-        else:
-            trajectory = QPixmap(background.size())
-            trajectory.setDevicePixelRatio(ratio)
-            trajectory.fill(Qt.GlobalColor.transparent)
-
-            trajectory_painter = QPainter(trajectory)
-
-            try:
-                trajectory_painter.setRenderHint(
-                    QPainter.RenderHint.Antialiasing
-                )
-                trajectory_painter.setFont(self._font)
-                self._draw_trajectory(trajectory_painter)
-            finally:
-                trajectory_painter.end()
-
-            self._trajectory_background = trajectory
+        if self._render_generation is None:
+            self._trajectory_background = self._render_local_trajectory(ratio)
 
         painter = QPainter(background)
 
@@ -349,6 +332,19 @@ class ScenarioOverlay(QWidget):
         self._background = background
         self._cache_key = key
 
+    def _render_local_trajectory(self, ratio: float) -> QPixmap:
+        trajectory = QPixmap(
+            max(1, round(self.width() * ratio)),
+            max(1, round(self.height() * ratio)),
+        )
+        trajectory.setDevicePixelRatio(ratio)
+        trajectory.fill(Qt.GlobalColor.transparent)
+        with QPainter(trajectory) as painter:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setFont(self._font)
+            self._draw_trajectory(painter)
+        return trajectory
+
     def paintEvent(self, event: QPaintEvent) -> None:
         if self._scenario is None:
             return
@@ -358,6 +354,11 @@ class ScenarioOverlay(QWidget):
         painter = QPainter(self)
 
         try:
+            if self._render_generation is not None:
+                painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
+                painter.fillRect(event.rect(), Qt.GlobalColor.transparent)
+                return
+
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             painter.setFont(self._font)
 

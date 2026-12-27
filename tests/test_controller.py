@@ -3,6 +3,7 @@ from time import monotonic, sleep
 
 import pytest
 
+from src.backends import keyboard_state
 from src.core.controller import ApplicationController
 from src.core.events import Macro, MouseMoveEvent
 from src.core.player import MacroPlayer
@@ -92,6 +93,32 @@ def test_controller_emergency_stop_before_playback(
     assert not controller.player.is_playing
     assert not backend.events
     assert backend.release_count == 0
+
+
+def test_held_modifier_cancels_start_without_playback_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(keyboard_state, "pressed_modifiers", lambda: ["Left Ctrl"])
+    monkeypatch.setattr(
+        "src.core.controller.wait_for_modifier_release",
+        lambda cancel: keyboard_state.wait_for_modifier_release(cancel, timeout=0.01),
+    )
+    controller = ApplicationController(tmp_path)
+    backend = MockBackend()
+    controller.player = MacroPlayer(backend)
+    macro = Macro(duration=0.01, events=[MouseMoveEvent(time=0, x=100, y=200)])
+    controller.select_macro(controller.storage.save(macro))
+    controller.start_playback(repeat=False)
+
+    deadline = monotonic() + 2
+    while controller.state != AppState.IDLE and monotonic() < deadline:
+        controller.poll()
+        sleep(0.001)
+
+    assert controller.state == AppState.IDLE
+    assert controller.last_error is None
+    assert not backend.events
 
 
 def test_controller_emergency_stop_during_playback(
