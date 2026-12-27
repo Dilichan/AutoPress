@@ -3,6 +3,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from subprocess import Popen
 from threading import Event
+from urllib.error import URLError
 
 from PySide6.QtCore import QCoreApplication, QObject, QTimer
 from PySide6.QtWidgets import QMessageBox
@@ -106,12 +107,13 @@ class InstallationController(QObject):
             operation.result()
         except DownloadCancelled:
             dialog.status.setText("Установка отменена.")
+        except URLError:
+            logger.exception("Unable to contact GitHub during installation")
+            dialog.status.setText("GitHub недоступен. Проверьте интернет и повторите попытку.")
         except Exception:
             logger.exception("Initial protected installation failed")
             dialog.status.setText(
-                "Не удалось установить AutoPress. Проверьте подключение к GitHub или разместите "
-                "рядом с EXE файлы update.json и update.sig для этой версии. "
-                "Подробности в журнале."
+                "Не удалось установить или открыть AutoPress. Подробности в журнале."
             )
         else:
             dialog.accept()

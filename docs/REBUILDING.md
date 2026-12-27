@@ -1,6 +1,6 @@
 ﻿# Rebuilding AutoPress
 
-AutoPress 0.6.0 for Windows x64
+AutoPress 0.6.1 for Windows x64
 
 ## Requirements
 

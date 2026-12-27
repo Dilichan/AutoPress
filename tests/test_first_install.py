@@ -1,7 +1,7 @@
 import ctypes
 import hashlib
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from threading import Event
 from typing import BinaryIO
@@ -83,12 +83,57 @@ def test_offline_without_sidecars_does_not_begin_installation(tmp_path: Path, mo
     client.get_installation_release.side_effect = OSError("offline")
     monkeypatch.setattr(first_install.sys, "frozen", True, raising=False)
     monkeypatch.setattr(first_install.sys, "executable", str(tmp_path / "AutoPress.exe"))
+    monkeypatch.setattr(first_install, "managed_executable", lambda: tmp_path / "installed.exe")
     monkeypatch.setattr(first_install, "GitHubClient", lambda: client)
     monkeypatch.setattr(first_install, "open_managed_directory", open_directory)
     with pytest.raises(OSError, match="offline"):
         first_install.install_and_launch(Event())
     client.get_installation_release.assert_called_once_with(APP_VERSION)
     open_directory.assert_not_called()
+
+
+def test_existing_installation_is_checked_against_its_own_release(target: Path, monkeypatch):
+    target.write_bytes(b"installed")
+    manifest = UpdateManifest(
+        version="0.5.1", size=9, sha256=hashlib.sha256(b"installed").hexdigest(),
+    )
+    monkeypatch.setattr(first_install.win32api, "GetFileVersionInfo", lambda *_: "0.5.1")
+    fetch = Mock(return_value=manifest)
+    monkeypatch.setattr(first_install, "download_installation_manifest", fetch)
+    cancel = Event()
+
+    first_install.verify_existing_installation(1, target, cancel)
+    fetch.assert_called_once_with("0.5.1", cancel)
+
+    target.write_bytes(b"tampered")
+    with pytest.raises(UpdateSecurityError, match="differs"):
+        first_install.verify_existing_installation(1, target, cancel)
+
+
+def test_install_button_hands_off_to_existing_installation(target: Path, monkeypatch):
+    target.write_bytes(b"installed")
+    monkeypatch.setattr(first_install.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(first_install, "managed_executable", lambda: target)
+    monkeypatch.setattr(first_install, "update_mutex", lambda: nullcontext(True))
+    monkeypatch.setattr(first_install, "open_managed_directory", lambda _: nullcontext(1))
+    monkeypatch.setattr(first_install, "open_install_executable", lambda _: nullcontext(2))
+    verify = Mock()
+    publish = Mock()
+    process = Mock()
+    process.poll.return_value = None
+    launch = Mock(return_value=process)
+    monkeypatch.setattr(first_install, "verify_existing_installation", verify)
+    monkeypatch.setattr(first_install, "publish_initial_installation", publish)
+    monkeypatch.setattr(first_install, "launch_independent", launch)
+    monkeypatch.setattr(first_install, "create_ready_event", lambda _: nullcontext(3))
+    monkeypatch.setattr(first_install, "wait_until_ready", Mock(return_value=True))
+
+    cancel = Event()
+    assert first_install.install_and_launch(cancel) is process
+    verify.assert_called_once_with(1, target, cancel)
+    publish.assert_not_called()
+    assert launch.call_args.args[0] == target
+    assert launch.call_args.args[1][0] == first_install.INSTALLED_LAUNCH
 
 
 def test_publish_retries_and_never_replaces_different_installation(target: Path, tmp_path: Path):

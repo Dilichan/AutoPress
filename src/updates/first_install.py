@@ -5,7 +5,10 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from threading import Event
+from typing import cast
 from uuid import uuid4
+
+import win32api
 
 from src.updates.downloader import check_cancel, download_bytes
 from src.updates.file_copy import FileDigest, calculate_digest
@@ -56,6 +59,15 @@ def open_managed_directory(executable: Path) -> Iterator[int]:
             close_native_handle(parent)
 
 
+def download_installation_manifest(version: str, cancel: Event) -> UpdateManifest:
+    release = GitHubClient().get_installation_release(version)
+    data = download_bytes(release.manifest.url, release.manifest.size, MAX_MANIFEST_SIZE, cancel)
+    signature = download_bytes(
+        release.signature.url, release.signature.size, SIGNATURE_SIZE, cancel,
+    )
+    return verify_release_manifest(data, signature, version)
+
+
 def read_installation_manifest(executable: Path, cancel: Event) -> UpdateManifest:
     try:
         with (executable.parent / "update.json").open("rb") as manifest_file:
@@ -63,15 +75,20 @@ def read_installation_manifest(executable: Path, cancel: Event) -> UpdateManifes
         with (executable.parent / "update.sig").open("rb") as signature_file:
             signature = signature_file.read(SIGNATURE_SIZE + 1)
     except FileNotFoundError:
-        release = GitHubClient().get_installation_release(APP_VERSION)
-        data = download_bytes(
-            release.manifest.url, release.manifest.size, MAX_MANIFEST_SIZE, cancel,
-        )
-        signature = download_bytes(
-            release.signature.url, release.signature.size, SIGNATURE_SIZE, cancel,
-        )
+        return download_installation_manifest(APP_VERSION, cancel)
 
     return verify_release_manifest(data, signature, APP_VERSION)
+
+
+def verify_existing_installation(parent: int, target: Path, cancel: Event) -> None:
+    with open_relative_binary_file(parent, target.name, existing=True, read_only=True) as file:
+        validate_install_binary(msvcrt.get_osfhandle(file.fileno()))
+        version = cast(str, win32api.GetFileVersionInfo(
+            str(target), r"\StringFileInfo\040904B0\ProductVersion",
+        ))
+        manifest = download_installation_manifest(version, cancel)
+        if calculate_digest(file) != FileDigest(manifest.size, manifest.sha256):
+            raise UpdateSecurityError("Installed executable differs from its signed release")
 
 
 def publish_initial_installation(
@@ -113,18 +130,23 @@ def install_and_launch(cancel: Event) -> subprocess.Popen[bytes]:
 
     check_cancel(cancel, float("inf"))
     source = Path(sys.executable)
-    manifest = read_installation_manifest(source, cancel)
-    expected = FileDigest(manifest.size, manifest.sha256)
     target = managed_executable()
+    existing = target.is_file()
+    manifest = None if existing else read_installation_manifest(source, cancel)
 
     with update_mutex() as acquired:
         if not acquired:
             raise UpdateSecurityError("Update lifecycle is busy")
         with open_managed_directory(target) as parent:
-            publish_initial_installation(parent, target, source, expected, cancel)
+            if manifest is not None:
+                expected = FileDigest(manifest.size, manifest.sha256)
+                publish_initial_installation(parent, target, source, expected, cancel)
             check_cancel(cancel, float("inf"))
             with open_install_executable(parent) as handle:
                 validate_install_binary(handle)
+                if existing:
+                    verify_existing_installation(parent, target, cancel)
+                check_cancel(cancel, float("inf"))
                 identifier = uuid4().hex
                 with create_ready_event(identifier) as ready:
                     process = launch_independent(target, (INSTALLED_LAUNCH, identifier))
