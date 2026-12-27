@@ -1,6 +1,6 @@
 ﻿# Rebuilding AutoPress
 
-AutoPress 0.5.1 for Windows x64
+AutoPress 0.6.0 for Windows x64
 
 ## Requirements
 
@@ -8,6 +8,7 @@ AutoPress 0.5.1 for Windows x64
 - Python 3.12.10 x64
 - PowerShell
 - Git
+- Visual Studio Build Tools with the MSVC x64 toolchain
 
 ## Build environments
 

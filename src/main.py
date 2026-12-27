@@ -402,6 +402,7 @@ def main() -> int:
             settings.auto_check_updates = updated.auto_check_updates
             settings.fps_monitor_enabled = updated.fps_monitor_enabled
             settings.hardware_metrics = updated.hardware_metrics
+            settings.hardware_interval_seconds = updated.hardware_interval_seconds
             refresh_desktop()
 
             overlay.setWindowOpacity(settings.overlay.opacity)
@@ -670,7 +671,7 @@ def main() -> int:
         fps.configure(settings.fps_monitor_enabled and not locked, target)
         overlay.set_fps(fps.label)
         metrics = settings.hardware_metrics if not locked and overlay.isVisible() else []
-        hardware.configure(metrics)
+        hardware.configure(metrics, settings.hardware_interval_seconds)
         overlay.set_hardware_metrics(metrics, hardware.snapshot())
 
     desktop_timer = QTimer()

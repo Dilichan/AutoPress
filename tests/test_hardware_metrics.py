@@ -1,17 +1,20 @@
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from unittest.mock import Mock
 
 import pytest
+from PySide6.QtCore import QEasingCurve, QRect
+from PySide6.QtGui import QTextDocument
 from PySide6.QtWidgets import QScrollArea
 from pytestqt.qtbot import QtBot
 
 from src.backends.hardware_monitor import SYSTEM_DEVICE, NativeReading, read_native
 from src.core.hardware_metrics import HardwareMetric as Metric
 from src.core.hardware_metrics import HardwareReading
+from src.core.state import AppState
 from src.storage.settings import OverlaySettings, SettingsStorage
 from src.ui.hardware_metrics import BLUE, RED, YELLOW, header_metrics, metric_color
-from src.ui.overlay import BASE_WIDTH, Overlay
+from src.ui.overlay import HORIZONTAL_PADDING, Overlay, panel_radii
 from src.ui.settings_dialog import SettingsDialog
 
 
@@ -41,9 +44,9 @@ def test_unavailable_readings_and_order_in_header() -> None:
     header = header_metrics([Metric.GPU_TEMPERATURE, Metric.CPU_LOAD], readings)
     assert header.html.index("GPU&nbsp;0") < header.html.index("GPU&nbsp;1")
     assert header.html.index("GPU&nbsp;1") < header.html.index("ЦП")
-    assert f'color:{RED};font-weight:600">82.0</span>' in header.html
-    assert f'color:{BLUE};font-weight:600">0.0</span>' in header.html
-    assert 'color:#9ca3af">—</span>' in header.html
+    assert f'color:{RED}">&nbsp;82.0</span>' in header.html
+    assert f'color:{BLUE}">&nbsp;&nbsp;0.0</span>' in header.html
+    assert 'color:#9ca3af">&nbsp;&nbsp;&nbsp;&nbsp;—</span>' in header.html
 
 
 def test_load_and_temperature_share_one_label_per_device() -> None:
@@ -65,8 +68,8 @@ def test_load_and_temperature_share_one_label_per_device() -> None:
     assert gpu_1.count("GPU&nbsp;1") == 1 and gpu_1.index("42.0") < gpu_1.index("67.0")
     assert disk.count("Диск&nbsp;2") == 1 and "15.0" in disk and "—" in disk
     assert header.width_sample == (
-        "ЦП 125.0 °C 100.0 %  ·  GPU 0 100.0 % 125.0 °C  ·  "
-        "GPU 1 100.0 % 125.0 °C  ·  Диск 2 100.0 % 125.0 °C"
+        "ЦП 100.0 °C 100.0 %  ·  GPU 0 100.0 % 100.0 °C  ·  "
+        "GPU 1 100.0 % 100.0 °C  ·  Диск 2 100.0 % 100.0 °C"
     )
 
 
@@ -93,6 +96,8 @@ def test_settings_persist_checkbox_click_order(qtbot: QtBot, tmp_path: Path) -> 
     dialog = SettingsDialog(settings)
     qtbot.addWidget(dialog)
     assert not dialog.hardware_metrics.fps.isChecked()
+    assert dialog.hardware_metrics.interval.value() == 1
+    dialog.hardware_metrics.interval.slider.setValue(7)
     scroll = dialog.findChild(QScrollArea)
     assert scroll is not None
     content = scroll.widget()
@@ -117,30 +122,148 @@ def test_settings_persist_checkbox_click_order(qtbot: QtBot, tmp_path: Path) -> 
     reopened = SettingsDialog(storage.load())
     qtbot.addWidget(reopened)
     assert reopened.hardware_metrics.selected == expected
+    assert reopened.hardware_metrics.interval.value() == 7
     assert reopened.hardware_metrics._checkboxes[Metric.CPU_LOAD].text().startswith("3. ")
 
 
-def test_overlay_uses_spare_header_width_then_expands(qtbot: QtBot) -> None:
+def test_overlay_header_keeps_uniform_gaps_with_four_digit_fps(qtbot: QtBot) -> None:
     overlay = Overlay(OverlaySettings())
     qtbot.addWidget(overlay)
-    overlay.set_fps("144 FPS")
+    overlay.set_fps("5 FPS")
     overlay.show()
-    qtbot.waitUntil(lambda: overlay.fps_label.geometry().right() > BASE_WIDTH - 30)
-    initial_fps_x = overlay.fps_label.x()
+    gap = overlay._header.spacing()
+    fps_x = overlay.brand.geometry().right() + 1 + gap
+    qtbot.waitUntil(lambda: overlay.fps_label.x() == fps_x)
+    assert overlay.brand.width() == overlay.brand.sizeHint().width()
+    fps_width = overlay.fps_label.width()
+    assert fps_width >= overlay.fps_label.sizeHint().width()
+    compact_width = overlay.width()
 
     overlay.set_hardware_metrics([Metric.CPU_LOAD], {Metric.CPU_LOAD: (HardwareReading(None, 23),)})
-    qtbot.waitUntil(lambda: overlay.fps_label.x() < initial_fps_x)
-    assert overlay.width() == BASE_WIDTH
-    assert overlay.hardware_label.x() > overlay.fps_label.geometry().right()
+    qtbot.waitUntil(
+        lambda: overlay.hardware_label.x() == overlay.fps_label.geometry().right() + 1 + gap,
+    )
+    assert overlay.width() > compact_width
+    assert overlay.fps_label.x() == fps_x
     assert overlay.hardware_label.y() == overlay.fps_label.y()
 
     overlay.set_hardware_metrics(list(Metric), {})
-    qtbot.waitUntil(lambda: overlay.width() > BASE_WIDTH)
-    assert overlay.hardware_label.x() > overlay.fps_label.geometry().right()
+    assert overlay.width() > compact_width
+    expanded_width = overlay.width()
+    metrics_x = overlay.hardware_label.x()
+    overlay.set_fps("9999 FPS")
+    assert overlay.fps_label.width() == fps_width
+    assert overlay.fps_label.width() >= overlay.fps_label.sizeHint().width()
+    assert overlay.fps_label.x() == fps_x
+    assert overlay.hardware_label.x() == metrics_x
+    assert overlay.hardware_label.x() == overlay.fps_label.geometry().right() + 1 + gap
+    assert overlay.width() == expanded_width
     screen = overlay.target_screen()
     assert screen is not None
     assert overlay.geometry().right() <= screen.availableGeometry().right()
 
+    overlay.set_fps("")
+    qtbot.waitUntil(lambda: overlay.hardware_label.x() == fps_x)
+    assert overlay.fps_label.isHidden()
+
     overlay.set_hardware_metrics([], {})
-    assert overlay.width() == BASE_WIDTH
+    assert overlay.width() <= compact_width
     assert overlay.hardware_label.isHidden()
+
+
+def test_live_metric_text_keeps_units_and_next_component_in_place(qtbot: QtBot) -> None:
+    overlay = Overlay(OverlaySettings())
+    qtbot.addWidget(overlay)
+    selected = [Metric.CPU_LOAD, Metric.CPU_TEMPERATURE, Metric.GPU_LOAD]
+    positions = set()
+    for load, temp in ((0, None), (9.9, 65), (99.9, -10), (100, 125)):
+        overlay.set_hardware_metrics(selected, {
+            Metric.CPU_LOAD: (HardwareReading(None, load),),
+            Metric.CPU_TEMPERATURE: (HardwareReading(None, temp),),
+            Metric.GPU_LOAD: (HardwareReading(0, 100 - load),),
+        })
+        text = QTextDocument()
+        text.setDefaultFont(overlay.hardware_label.font())
+        text.setDocumentMargin(0)
+        text.setHtml(overlay.hardware_label.text())
+        text.setTextWidth(overlay.hardware_label.width())
+        text.size()
+        block = text.begin()
+        layout = block.layout()
+        assert layout is not None
+        assert layout.lineCount() == 1
+        line = layout.lineAt(0)
+        positions.add(tuple(
+            cast("tuple[float, int]", line.cursorToX(block.text().index(part)))[0]
+            for part in ("%", "°C", "GPU")
+        ))
+
+    assert len(positions) == 1
+
+
+def test_overlay_hides_macro_name_while_idle(qtbot: QtBot) -> None:
+    overlay = Overlay(OverlaySettings())
+    qtbot.addWidget(overlay)
+    overlay.set_selected_macro("macro-name")
+    assert overlay.selected_label.isHidden()
+    overlay.toggle_hints()
+    assert overlay.selected_label.isHidden()
+
+    overlay.set_state(AppState.PLAYING)
+    assert not overlay.selected_label.isHidden()
+    assert overlay.selected_label.text() == "macro-name"
+    overlay.set_state(AppState.IDLE)
+    assert overlay.selected_label.isHidden()
+
+
+def test_panel_corners_follow_monitor_edges() -> None:
+    area = QRect(-1920, 0, 1920, 1080)
+    assert panel_radii(QRect(-1800, 50, 320, 60), area) == (10, 10, 10, 10)
+    assert panel_radii(QRect(-1920, 50, 320, 60), area) == (0, 10, 10, 0)
+    assert panel_radii(QRect(-320, 1020, 320, 60), area) == (10, 0, 0, 0)
+
+
+def test_expanded_hints_use_two_blocks_in_requested_order(qtbot: QtBot) -> None:
+    overlay = Overlay(OverlaySettings(hints_visible=True))
+    qtbot.addWidget(overlay)
+    assert overlay.details.font().pixelSize() == 13
+    assert overlay.secondary_hints.font().pixelSize() == 11
+    assert [line.split("  ", 1)[0] for line in overlay.details.text().splitlines()] == [
+        "Ctrl+X", "Ctrl+B", "Ctrl+N", "Ctrl+Alt+T", "Ctrl+Alt+V",
+    ]
+    assert [line.split("  ", 1)[0] for line in overlay.secondary_hints.text().splitlines()] == [
+        "Ctrl+M", "Ctrl+Alt+O", "Ctrl+Alt+Space", "Ctrl+Alt+H",
+        "F12", "Ctrl+Alt+Esc", "Ctrl+Alt+Q", "Ctrl+H",
+    ]
+
+
+def test_overlay_animates_height_with_bottom_edge_attached(qtbot: QtBot) -> None:
+    overlay = Overlay(OverlaySettings())
+    qtbot.addWidget(overlay)
+    screen = overlay.target_screen()
+    assert screen is not None
+    bottom = screen.availableGeometry().bottom()
+    overlay.settings.y = bottom
+    overlay.restore_position()
+    qtbot.wait(200)
+    initial = overlay.height()
+    compact_width = overlay.width()
+    assert overlay._height_transition.easingCurve().type() == QEasingCurve.Type.OutExpo
+    overlay.toggle_hints()
+    longest_line = max(
+        overlay.details.fontMetrics().horizontalAdvance(line)
+        for line in overlay.details.text().splitlines()
+    )
+    assert overlay.width() == longest_line + 2 * HORIZONTAL_PADDING
+    assert overlay.width() > compact_width
+    target = overlay._target_height
+    qtbot.waitUntil(
+        lambda: initial < overlay.height() < target and overlay.geometry().bottom() == bottom
+    )
+    qtbot.waitUntil(lambda: overlay.height() == target and overlay.geometry().bottom() == bottom)
+    overlay.toggle_hints()
+    assert overlay.width() == compact_width
+    qtbot.waitUntil(lambda: initial < overlay.height() < target)
+    qtbot.waitUntil(
+        lambda: abs(overlay.height() - initial) <= 1 and overlay.geometry().bottom() == bottom
+    )

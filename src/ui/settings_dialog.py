@@ -122,6 +122,7 @@ class SettingsDialog(QDialog):
 
         self.hardware_metrics = HardwareMetricsSettings(
             settings.hardware_metrics, settings.fps_monitor_enabled,
+            settings.hardware_interval_seconds,
         )
         self.hardware_metrics.changed.connect(self.notify_changed)
         layout.addWidget(self.hardware_metrics)
@@ -325,6 +326,7 @@ class SettingsDialog(QDialog):
             self.auto_update.setChecked(defaults.auto_check_updates)
             self.hardware_metrics.fps.setChecked(defaults.fps_monitor_enabled)
             self.hardware_metrics.set_selection(defaults.hardware_metrics)
+            self.hardware_metrics.interval.slider.setValue(defaults.hardware_interval_seconds)
         finally:
             self.blockSignals(False)
 
@@ -349,5 +351,6 @@ class SettingsDialog(QDialog):
         updated.auto_check_updates = self.auto_update.isChecked()
         updated.fps_monitor_enabled = self.hardware_metrics.fps.isChecked()
         updated.hardware_metrics = self.hardware_metrics.selected
+        updated.hardware_interval_seconds = int(self.hardware_metrics.interval.value())
 
         return updated

@@ -55,11 +55,12 @@ class HardwareSampler:
         self._readings: dict[HardwareMetric, tuple[HardwareReading, ...]] = {}
         self._sampled_at = 0.0
 
-    def configure(self, selected: Iterable[HardwareMetric]) -> None:
+    def configure(self, selected: Iterable[HardwareMetric], interval: float) -> None:
         mask = sum(METRIC_BITS[metric] for metric in set(selected))
         with self._lock:
-            if self._closed or mask == self._mask:
+            if self._closed or (mask == self._mask and interval == self._interval):
                 return
+            self._interval = interval
             self._mask = mask
             self._generation += 1
             self._readings = {
@@ -98,7 +99,7 @@ class HardwareSampler:
                 with self._lock:
                     if self._closed:
                         return
-                    mask, generation = self._mask, self._generation
+                    mask, generation, interval = self._mask, self._generation, self._interval
                     self._wake.clear()
 
                 if mask:
@@ -111,7 +112,7 @@ class HardwareSampler:
                 elif collector:
                     library.autopress_hardware_destroy(collector)
                     collector = None
-                self._wake.wait(self._interval if mask else None)
+                self._wake.wait(interval if mask else None)
         finally:
             if collector:
                 library.autopress_hardware_destroy(collector)
@@ -130,10 +131,10 @@ class HardwareMonitor:
         self._hardware = HardwareSampler("AutoPressHardware", 1.0)
         self._sensors = HardwareSampler("AutoPressSensors", 5.0)
 
-    def configure(self, selected: Iterable[HardwareMetric]) -> None:
+    def configure(self, selected: Iterable[HardwareMetric], interval: float) -> None:
         metrics = set(selected)
-        self._hardware.configure(metrics - EXTERNAL_SENSORS)
-        self._sensors.configure(metrics & EXTERNAL_SENSORS)
+        self._hardware.configure(metrics - EXTERNAL_SENSORS, interval)
+        self._sensors.configure(metrics & EXTERNAL_SENSORS, max(5.0, interval))
 
     def snapshot(self) -> dict[HardwareMetric, tuple[HardwareReading, ...]]:
         return self._hardware.snapshot() | self._sensors.snapshot()

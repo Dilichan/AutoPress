@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QCheckBox, QGridLayout, QGroupBox, QLabel, QVBoxLa
 
 from src.core.hardware_metrics import HardwareMetric as Metric
 from src.core.hardware_metrics import HardwareReading
+from src.ui.value_slider import ValueSlider
 
 METRIC_LABELS = {
     Metric.CPU_LOAD: ("ЦП · загрузка", "ЦП"),
@@ -22,6 +23,8 @@ METRIC_LABELS = {
 BLUE = "#60a5fa"
 YELLOW = "#facc15"
 RED = "#f87171"
+METRIC_WIDTH_SAMPLE = "100.0"
+METRIC_NUMBER_STYLE = "font-family:Consolas,monospace;font-weight:600"
 
 
 def metric_color(metric: Metric, value: float) -> str:
@@ -59,14 +62,14 @@ def header_metrics(
             for metric, values in metrics.items():
                 value = values.get(device)
                 unit = "°C" if metric.is_temperature else "%"
-                widest = "125.0" if metric.is_temperature else "100.0"
                 if value is None:
-                    number = '<span style="color:#9ca3af">—</span>'
+                    text, color = "—", "#9ca3af"
                 else:
-                    color = metric_color(metric, value)
-                    number = f'<span style="color:{color};font-weight:600">{value:.1f}</span>'
+                    text, color = f"{value:.1f}", metric_color(metric, value)
+                padded = text.rjust(len(METRIC_WIDTH_SAMPLE)).replace(" ", "&nbsp;")
+                number = f'<span style="{METRIC_NUMBER_STYLE};color:{color}">{padded}</span>'
                 cell.extend((number, unit))
-                width.extend((widest, unit))
+                width.extend((METRIC_WIDTH_SAMPLE, unit))
             cells.append("&nbsp;".join(cell))
             widths.append(" ".join(width))
     return HeaderMetrics(" &nbsp;·&nbsp; ".join(cells), "  ·  ".join(widths))
@@ -75,7 +78,7 @@ def header_metrics(
 class HardwareMetricsSettings(QGroupBox):
     changed = Signal()
 
-    def __init__(self, selected: Sequence[Metric], fps_enabled: bool) -> None:
+    def __init__(self, selected: Sequence[Metric], fps_enabled: bool, interval: int) -> None:
         super().__init__("Показатели оверлея")
         self._selected: list[Metric] = []
         self._checkboxes: dict[Metric, QCheckBox] = {}
@@ -97,6 +100,16 @@ class HardwareMetricsSettings(QGroupBox):
             self._checkboxes[metric] = checkbox
             choices.addWidget(checkbox, index // 2, index % 2)
         layout.addLayout(choices)
+        interval_label = QLabel("Интервал сбора показателей")
+        self.interval = ValueSlider(1, 10, interval, " с")
+        interval_label.setBuddy(self.interval.slider)
+        self.interval.slider.setAccessibleName(interval_label.text())
+        self.interval.slider.setToolTip(
+            "Датчики температуры ЦП, ОЗУ и платы опрашиваются не чаще раза в 5 с."
+        )
+        self.interval.slider.valueChanged.connect(lambda _value: self.changed.emit())
+        layout.addWidget(interval_label)
+        layout.addWidget(self.interval)
         self.set_selection(selected)
 
     @property
