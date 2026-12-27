@@ -140,65 +140,6 @@ def create_secure_directory(path: Path) -> Path:
     return path
 
 
-class DirectoryGuard:
-    def __init__(self, path: Path) -> None:
-        self.path = path
-        self._handle: Any = None
-
-    def __enter__(self):
-        import win32file
-
-        require_elevation()
-
-        if self._handle is not None:
-            raise UpdateSecurityError("Directory guard is already active")
-
-        for parent in reversed(self.path.parents):
-            reject_reparse_point(parent)
-
-        handle = win32file.CreateFile(
-            str(self.path),
-            win32con.GENERIC_READ,
-            win32con.FILE_SHARE_READ,
-            None,
-            win32con.OPEN_EXISTING,
-            win32con.FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
-            None,
-        )
-
-        try:
-            information = win32file.GetFileInformationByHandle(int(handle))
-            attributes = information[0]
-
-            if attributes & win32con.FILE_ATTRIBUTE_REPARSE_POINT:
-                raise UpdateSecurityError("Reparse point is not allowed")
-
-            if not attributes & win32con.FILE_ATTRIBUTE_DIRECTORY:
-                raise UpdateSecurityError("Expected a directory")
-
-            descriptor = win32security.GetSecurityInfo(
-                int(handle),
-                win32security.SE_FILE_OBJECT,
-                win32security.OWNER_SECURITY_INFORMATION | win32security.DACL_SECURITY_INFORMATION,
-            )
-            validate_security_descriptor(descriptor)
-
-        except BaseException:
-            handle.Close()
-            raise
-
-        self._handle = handle
-        return self
-
-    def __exit__(self, exc_type, exc_value, traceback) -> None:
-        self.close()
-
-    def close(self) -> None:
-        if self._handle is not None:
-            self._handle.Close()
-            self._handle = None
-
-
 def get_program_data() -> Path:
     from win32com.shell import shell
 
@@ -220,83 +161,6 @@ def get_program_data() -> Path:
         reject_reparse_point(directory)
 
     return path
-
-
-def get_secure_update_root() -> Path:
-    return get_program_data() / "AutoPress"
-
-
-class DirectoryChainGuard:
-    def __init__(self, path: Path) -> None:
-        self.path = path
-        self._handles: list[Any] = []
-        self._guard: DirectoryGuard | None = None
-
-    def __enter__(self):
-        import win32file
-
-        require_elevation()
-
-        if self._handles or self._guard is not None:
-            raise UpdateSecurityError("Directory chain is already active")
-
-        if not self.path.is_absolute():
-            raise UpdateSecurityError("Expected an absolute path")
-
-        if self.path.drive.startswith("\\") or ".." in self.path.parts:
-            raise UpdateSecurityError("Invalid directory path")
-
-        try:
-            for parent in reversed(self.path.parents):
-                handle = win32file.CreateFile(
-                    str(parent),
-                    win32con.GENERIC_READ,
-                    win32con.FILE_SHARE_READ,
-                    None,
-                    win32con.OPEN_EXISTING,
-                    win32con.FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
-                    None,
-                )
-
-                self._handles.append(handle)
-
-                attributes = win32file.GetFileInformationByHandle(int(handle))[0]
-
-                if attributes & win32con.FILE_ATTRIBUTE_REPARSE_POINT:
-                    raise UpdateSecurityError(f"Reparse point is not allowed: {parent}")
-
-                if not attributes & win32con.FILE_ATTRIBUTE_DIRECTORY:
-                    raise UpdateSecurityError(f"Expected a directory: {parent}")
-
-                descriptor = win32security.GetSecurityInfo(
-                    int(handle),
-                    win32security.SE_FILE_OBJECT,
-                    win32security.OWNER_SECURITY_INFORMATION
-                    | win32security.DACL_SECURITY_INFORMATION,
-                )
-                validate_parent_descriptor(descriptor)
-
-            self._guard = DirectoryGuard(self.path)
-            self._guard.__enter__()
-
-        except BaseException:
-            self.close()
-            raise
-
-        return self
-
-    def __exit__(self, exc_type, exc_value, traceback) -> None:
-        self.close()
-
-    def close(self) -> None:
-        try:
-            if self._guard is not None:
-                self._guard.close()
-        finally:
-            self._guard = None
-
-            while self._handles:
-                self._handles.pop().Close()
 
 
 def validate_parent_descriptor(descriptor: Any) -> None:
@@ -355,11 +219,6 @@ def normalize_access_mask(mask: int) -> int:
     )
 
     return win32security.MapGenericMask(mask, mapping)
-
-
-def prepare_update_storage() -> Path:
-    with open_update_storage() as (root, handles):
-        return root
 
 
 def validate_directory_handle(

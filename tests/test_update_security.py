@@ -81,67 +81,6 @@ def test_ignore_inherit_only_permissions() -> None:
     validate_parent_descriptor(descriptor("O:SYD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;OICIIO;GA;;;BU)"))
 
 
-def test_guard_requires_elevation(monkeypatch) -> None:
-    from pathlib import Path
-
-    from src.updates.security import DirectoryGuard
-
-    monkeypatch.setattr("src.updates.security.is_elevated", lambda: False)
-
-    with pytest.raises(UpdateSecurityError):
-        with DirectoryGuard(Path("C:/Test")):
-            pass
-
-
-def test_chain_requires_elevation(monkeypatch) -> None:
-    from pathlib import Path
-
-    from src.updates.security import DirectoryChainGuard
-
-    monkeypatch.setattr("src.updates.security.is_elevated", lambda: False)
-
-    with pytest.raises(UpdateSecurityError):
-        with DirectoryChainGuard(Path("C:/Test")):
-            pass
-
-
-def test_guard_close_is_idempotent() -> None:
-    from pathlib import Path
-    from unittest.mock import Mock
-
-    from src.updates.security import DirectoryGuard
-
-    guard = DirectoryGuard(Path("C:/Test"))
-    handle = Mock()
-    guard._handle = handle
-
-    guard.close()
-    guard.close()
-
-    handle.Close.assert_called_once()
-    assert guard._handle is None
-
-
-def test_chain_releases_handles_in_reverse_order() -> None:
-    from pathlib import Path
-    from unittest.mock import Mock
-
-    from src.updates.security import DirectoryChainGuard
-
-    chain = DirectoryChainGuard(Path("C:/Test"))
-    manager = Mock()
-
-    chain._handles = [manager.first, manager.second]
-    chain.close()
-    chain.close()
-
-    assert manager.method_calls == [
-        __import__("unittest.mock", fromlist=["call"]).call.second.Close(),
-        __import__("unittest.mock", fromlist=["call"]).call.first.Close(),
-    ]
-    assert not chain._handles
-
-
 @pytest.mark.parametrize("allow_write_sharing", [False, True])
 def test_ensure_relative_directory_creates(monkeypatch, allow_write_sharing: bool) -> None:
     from unittest.mock import Mock
