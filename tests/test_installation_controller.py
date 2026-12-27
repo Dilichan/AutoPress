@@ -12,10 +12,16 @@ from src.ui import installation_controller
 from src.ui.installation_controller import InstallationController
 from src.ui.settings_dialog import SettingsDialog
 from src.updates.downloader import DownloadCancelled
+from src.updates.installation_options import InstallationOptions
 
 
 @pytest.fixture
-def portable(qtbot: QtBot, tmp_path: Path) -> Iterator[InstallationController]:
+def portable(qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[
+    InstallationController
+]:
+    monkeypatch.setattr(
+        installation_controller, "managed_executable", lambda: tmp_path / "AutoPress.exe",
+    )
     controller = InstallationController(tmp_path, can_install=True, can_remove=False)
     yield controller
     controller.cancel()
@@ -98,6 +104,24 @@ def test_installed_never_offers_and_uses_same_profile(qtbot: QtBot, tmp_path: Pa
         installed.close()
 
 
+def test_installation_passes_only_checked_options(portable: InstallationController, qtbot: QtBot):
+    portable.offer()
+    dialog = portable.dialog
+    assert dialog is not None
+    assert dialog.start_menu.isChecked()
+    assert not dialog.desktop.isChecked()
+    assert not dialog.autostart.isChecked()
+    dialog.start_menu.setChecked(False)
+    dialog.desktop.setChecked(True)
+    dialog.autostart.setChecked(True)
+    with patch.object(
+        installation_controller, "install_and_launch", side_effect=DownloadCancelled,
+    ) as install:
+        dialog.install_button.click()
+        qtbot.waitUntil(lambda: not dialog.busy)
+    assert install.call_args.args[1] == InstallationOptions.DESKTOP | InstallationOptions.AUTOSTART
+
+
 def test_shared_single_instance_lock(qtbot: QtBot, tmp_path: Path):
     portable = SingleInstance(tmp_path)
     installed = SingleInstance(tmp_path)
@@ -133,7 +157,7 @@ def test_installation_error_allows_retry_and_continuing(
 def test_cancelling_installation_keeps_portable_open(
     portable: InstallationController, qtbot: QtBot,
 ):
-    def install(cancel: Event) -> None:
+    def install(cancel: Event, _options: InstallationOptions) -> None:
         assert cancel.wait(2)
         raise DownloadCancelled
 

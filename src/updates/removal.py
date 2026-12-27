@@ -11,6 +11,7 @@ import win32con
 import win32file
 
 from src.backends.autostart import remove_installation_tasks
+from src.backends.installation_shortcuts import remove_installation_shortcuts
 from src.updates.executable_wait import wait_for_executable_release
 from src.updates.file_copy import FileDigest, calculate_digest
 from src.updates.first_install import INITIAL_STAGE, managed_executable
@@ -145,6 +146,10 @@ def remove_managed_installation(
                 clean_completed_updates(identity)
                 remove_protected_file(parent, INITIAL_STAGE, validate=validate_install_binary)
                 remove_installation_tasks(target)
+                try:
+                    remove_installation_shortcuts(target)
+                except Exception:
+                    logger.exception("Unable to remove the current user's shortcuts")
                 mark_file_for_deletion(handle)
 
         try:

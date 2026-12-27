@@ -45,6 +45,7 @@ from src.ui.update_controller import UpdateController
 from src.updates.first_install import INSTALLED_LAUNCH, managed_executable
 from src.updates.helper_ready import signal_ready
 from src.updates.install_target import supports_self_update
+from src.updates.installation_options import InstallationOptions, apply_installation_options
 from src.updates.manager import UpdateManager
 from src.updates.removal import REMOVAL_HELPER, RemovalFailed, run_removal_helper
 from src.updates.session import UpdateSession
@@ -59,14 +60,17 @@ def main() -> int:
 
     arguments = sys.argv[1:]
     handoff = bool(arguments and arguments[0] == INSTALLED_LAUNCH)
+    install_options = InstallationOptions.NONE
     if handoff:
         try:
             if (
-                len(arguments) != 2
+                len(arguments) not in (2, 3)
                 or Path(sys.executable) != managed_executable()
                 or not supports_self_update()
             ):
                 return 2
+            if len(arguments) == 3:
+                install_options = InstallationOptions.parse(arguments[2])
             signal_ready(arguments[1])
         except Exception:
             return 2
@@ -112,6 +116,14 @@ def main() -> int:
             )
             instance.release()
             return 2
+
+    if install_options and protected_installation:
+        failed_options = apply_installation_options(Path(sys.executable), install_options)
+        if failed_options:
+            QMessageBox.warning(
+                None, "Установка AutoPress",
+                "AutoPress установлен. Не удалось настроить " + ", ".join(failed_options) + ".",
+            )
 
     controller = ApplicationController(root / "recordings")
 

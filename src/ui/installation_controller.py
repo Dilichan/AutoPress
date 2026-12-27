@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QMessageBox
 from src.storage.settings import InstallationPreferences, InstallationPreferencesStorage
 from src.ui.installation_dialog import InstallationDialog
 from src.updates.downloader import DownloadCancelled
-from src.updates.first_install import install_and_launch
+from src.updates.first_install import install_and_launch, managed_executable
 from src.updates.removal import request_removal
 
 logger = logging.getLogger("autopress.updates")
@@ -51,7 +51,12 @@ class InstallationController(QObject):
         if not self.can_install or self.active or self._closed:
             return
 
-        dialog = InstallationDialog(self.preferences.offer_installation)
+        try:
+            existing = managed_executable().is_file()
+        except OSError:
+            logger.exception("Unable to check the managed installation path")
+            existing = False
+        dialog = InstallationDialog(self.preferences.offer_installation, existing=existing)
         self.dialog = dialog
         dialog.finished.connect(self._finish_dialog)
         dialog.install_button.clicked.connect(self.start_installation)
@@ -89,7 +94,9 @@ class InstallationController(QObject):
             return
         self._cancel.clear()
         self.dialog.set_busy(True)
-        self._operation = self._executor.submit(install_and_launch, self._cancel)
+        self._operation = self._executor.submit(
+            install_and_launch, self._cancel, self.dialog.options(),
+        )
         self._timer.start()
 
     def poll(self) -> None:

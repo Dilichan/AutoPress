@@ -21,6 +21,7 @@ from src.updates.install_target import (
     open_protected_directory,
     validate_install_binary,
 )
+from src.updates.installation_options import InstallationOptions
 from src.updates.manifest import UpdateManifest
 from src.updates.mutex import update_mutex
 from src.updates.native_fs import (
@@ -124,7 +125,9 @@ def publish_initial_installation(
         remove_protected_file(parent, INITIAL_STAGE, validate=validate_install_binary)
 
 
-def install_and_launch(cancel: Event) -> subprocess.Popen[bytes]:
+def install_and_launch(
+    cancel: Event, options: InstallationOptions = InstallationOptions.NONE,
+) -> subprocess.Popen[bytes]:
     if not getattr(sys, "frozen", False):
         raise UpdateSecurityError("Packaged application required")
 
@@ -149,7 +152,10 @@ def install_and_launch(cancel: Event) -> subprocess.Popen[bytes]:
                 check_cancel(cancel, float("inf"))
                 identifier = uuid4().hex
                 with create_ready_event(identifier) as ready:
-                    process = launch_independent(target, (INSTALLED_LAUNCH, identifier))
+                    arguments: tuple[str, ...] = (INSTALLED_LAUNCH, identifier)
+                    if manifest is not None and options:
+                        arguments += (str(int(options)),)
+                    process = launch_independent(target, arguments)
                     if not wait_until_ready(ready, timeout_ms=30000) or process.poll() is not None:
                         raise UpdateSecurityError("Installed application did not start")
                     return process
